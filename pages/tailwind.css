@@ -16,7 +16,26 @@
 @plugin "daisyui/theme" {
   name: "dark";
   prefersdark: true;
-  --color-primary: oklch(65% 0.2 270);
+  --color-primary: #4f8cff;
+  --color-primary-content: #ffffff;
+  --color-secondary: #8b5cf6;
+  --color-secondary-content: #ffffff;
+  --color-accent: #38bdf8;
+  --color-accent-content: #08111f;
+  --color-neutral: #e5edf7;
+  --color-neutral-content: #111827;
+  --color-base-100: #1c232b;
+  --color-base-200: #151b22;
+  --color-base-300: #2b3542;
+  --color-base-content: #e8eef7;
+  --color-info: #38bdf8;
+  --color-info-content: #08111f;
+  --color-success: #22c55e;
+  --color-success-content: #052e16;
+  --color-warning: #f59e0b;
+  --color-warning-content: #1f1300;
+  --color-error: #fb7185;
+  --color-error-content: #3f0713;
 }
 
 @layer base {
@@ -50,7 +69,11 @@
   .input,
   .textarea,
   .select {
-    @apply rounded-2xl border-base-300 bg-white;
+    @apply rounded-2xl border-base-300 bg-base-100 text-base-content;
+  }
+  .input::placeholder,
+  .textarea::placeholder {
+    color: color-mix(in oklab, currentColor 48%, transparent);
   }
   .tabs-border .tab-active {
     @apply border-neutral text-neutral;
