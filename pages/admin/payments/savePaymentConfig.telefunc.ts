@@ -1,12 +1,14 @@
 import { assertAdminAccess } from "../../../modules/auth/service";
 import { savePaymentConfig } from "../../../modules/payment/service";
-import type { PaymentProvider } from "../../../modules/payment/types";
+import type { CryptoWalletAddress, PaymentProvider } from "../../../modules/payment/types";
 
 export async function onSavePaymentConfig(input: {
   provider: PaymentProvider;
   name: string;
   isEnabled: boolean;
   baseUrl: string;
+  paymentMode?: "gateway" | "wallet";
+  walletAddresses?: CryptoWalletAddress[];
   appId?: string;
   appSecret?: string;
   pid?: string;
