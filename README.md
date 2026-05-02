@@ -41,7 +41,7 @@ EdgeKey 是一套有vike框架开发，可直接部署到 Cloudflare 的一体�
 
 ### 一键部署到 Cloudflare Workers
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/34892002/edgeKey)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/atalo1337/fucking)
 
 > **点击按钮后，会打开 Cloudflare Workers 部署向导，操作提示：**
 > 1. 登录并授权 Git 账户(github、gitlab)，它会自动在你的git账号创建一个新仓库。

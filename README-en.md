@@ -40,7 +40,7 @@ Three deployment methods are supported, ordered by recommendation:
 
 ### One-Click Deploy to Cloudflare Workers
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/34892002/edgeKey)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/atalo1337/fucking)
 
 > **After clicking the button, the Cloudflare Workers deployment wizard will open:**
 > 1. Log in and authorize your Git account (GitHub/GitLab). It will automatically create a new repository under your account.
