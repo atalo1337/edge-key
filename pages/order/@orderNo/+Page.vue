@@ -1,0 +1,137 @@
+<template>
+  <div v-if="!order" class="rounded-[30px] bg-white p-10 text-center text-[#6e6e73]">订单不存在，或查询凭证无效。</div>
+  <div v-else class="space-y-6">
+    <section class="card bg-white">
+      <div class="card-body">
+        <div class="flex items-start justify-between gap-4 max-md:flex-col">
+          <div>
+            <p class="text-sm font-semibold text-[#6e6e73]">订单</p>
+            <h1 class="text-3xl font-semibold tracking-normal text-[#1d1d1f]">{{ order.orderNo }}</h1>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <StatusTag :type="getOrderStatusType(order.status)">{{ getOrderStatusLabel(order.status) }}</StatusTag>
+            <StatusTag :type="getPaymentStatusType(order.paymentStatus)">{{ getPaymentStatusLabel(order.paymentStatus) }}</StatusTag>
+            <StatusTag :type="getDeliveryStatusType(order.deliveryStatus)">{{ getDeliveryStatusLabel(order.deliveryStatus) }}</StatusTag>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid gap-6 lg:grid-cols-2">
+      <article class="card bg-white">
+        <div class="card-body">
+          <h2 class="card-title">订单信息</h2>
+          <div class="space-y-2 text-sm">
+            <div class="flex justify-between gap-4"><span>商品</span><span class="text-right">{{ order.productName }}</span></div>
+            <div class="flex justify-between"><span>数量</span><span>{{ order.quantity }}</span></div>
+            <div class="flex justify-between"><span>金额</span><span>{{ formatCents(order.amount) }}</span></div>
+            <div class="flex justify-between"><span>支付方式</span><span>{{ getPaymentProviderLabel(order.paymentProvider) }}</span></div>
+          </div>
+
+          <div v-if="order.paymentStatus === 'UNPAID' && isWalletPayment" class="mt-5 space-y-4 rounded-[28px] bg-[#f5f5f7] p-4">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="text-sm font-semibold">选择钱包地址</div>
+                <p class="text-xs text-[#6e6e73]">请按订单金额转账，完成后联系管理员确认入账。</p>
+              </div>
+              <span class="rounded-full bg-white px-3 py-1 text-xs font-medium">{{ formatCents(order.amount) }}</span>
+            </div>
+            <div class="grid gap-3">
+              <label v-for="wallet in order.cryptoWalletAddresses" :key="wallet.id" class="rounded-[22px] border p-4 transition" :class="selectedWalletId === wallet.id ? 'border-neutral bg-white shadow-sm' : 'border-base-300 bg-white/60'">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <div class="font-semibold">{{ wallet.label }}</div>
+                    <div class="mt-1 text-sm text-[#6e6e73]">{{ wallet.currency }} / {{ wallet.network }}</div>
+                  </div>
+                  <input v-model="selectedWalletId" type="radio" class="radio radio-sm" :value="wallet.id" />
+                </div>
+                <div class="mt-3 break-all rounded-2xl bg-[#f5f5f7] px-3 py-2 font-mono text-xs">{{ wallet.address }}</div>
+              </label>
+            </div>
+            <div class="flex flex-wrap gap-3">
+              <AppButton size="sm" variant="primary" :disabled="!selectedWallet" @click="copyWalletAddress">复制地址</AppButton>
+              <AppButton size="sm" variant="outline" :loading="paying" @click="handleContinuePay">刷新支付页</AppButton>
+              <span v-if="copyMessage" class="self-center text-sm text-success">{{ copyMessage }}</span>
+            </div>
+            <p v-if="paymentError" class="text-sm text-error">{{ paymentError }}</p>
+          </div>
+
+          <div v-else-if="order.paymentStatus === 'UNPAID'" class="mt-5">
+            <AppButton size="sm" variant="primary" :loading="paying" @click="handleContinuePay">继续支付</AppButton>
+            <p v-if="paymentError" class="mt-2 text-sm text-error">{{ paymentError }}</p>
+          </div>
+        </div>
+      </article>
+
+      <article class="card bg-white">
+        <div class="card-body">
+          <h2 class="card-title">发货内容</h2>
+          <div v-if="order.deliveryContents.length" class="space-y-2">
+            <pre v-for="content in order.deliveryContents" :key="content" class="rounded-[20px] bg-[#f5f5f7] p-4 text-sm">{{ content }}</pre>
+          </div>
+          <p v-else class="text-sm text-[#6e6e73]">支付确认后将显示发货内容。</p>
+        </div>
+      </article>
+    </section>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { normalizeTelefuncError } from "../../../lib/app-error";
+import { computed, ref, onMounted } from "vue";
+import AppButton from "../../../components/AppButton.vue";
+import { useData } from "vike-vue/useData";
+import { formatCents } from "../../../lib/utils/money";
+import { getDeliveryStatusLabel, getDeliveryStatusType, getOrderStatusLabel, getOrderStatusType, getPaymentProviderLabel, getPaymentStatusLabel, getPaymentStatusType } from "../../../lib/utils/order-status";
+import StatusTag from "../../../components/StatusTag.vue";
+import { onCreatePayment } from "./createPayment.telefunc";
+import { onQueryAlipayPayment } from "./queryAlipayPayment.telefunc";
+import type { Data } from "./+data";
+
+const { order } = useData<Data>();
+const paying = ref(false);
+const paymentError = ref("");
+const selectedWalletId = ref(order?.cryptoWalletAddresses?.[0]?.id ?? "");
+const copyMessage = ref("");
+const isWalletPayment = computed(() => order?.paymentProvider === "BEPUSDT" && order.paymentMode === "wallet" && Boolean(order.cryptoWalletAddresses?.length));
+const selectedWallet = computed(() => order?.cryptoWalletAddresses?.find((item) => item.id === selectedWalletId.value) ?? null);
+
+onMounted(async () => {
+  if (!order || order.paymentStatus !== "UNPAID" || order.paymentProvider !== "ALIPAY") return;
+  const params = new URLSearchParams(window.location.search);
+  if (!params.get("out_trade_no")) return;
+  try {
+    const result = await onQueryAlipayPayment({ orderNo: order.orderNo });
+    if (result.isPaid || result.alreadyPaid) window.location.reload();
+  } catch {}
+});
+
+async function handleContinuePay() {
+  if (!order) return;
+
+  paying.value = true;
+  paymentError.value = "";
+
+  try {
+    const result = await onCreatePayment({ orderId: order.id });
+    if (result.payUrl) {
+      window.location.href = result.payUrl;
+      return;
+    }
+    paymentError.value = "未获取到支付链接";
+  } catch (error) {
+    paymentError.value = normalizeTelefuncError(error, "创建支付失败");
+  } finally {
+    paying.value = false;
+  }
+}
+
+async function copyWalletAddress() {
+  if (!selectedWallet.value) return;
+  await navigator.clipboard.writeText(selectedWallet.value.address);
+  copyMessage.value = "已复制";
+  window.setTimeout(() => {
+    copyMessage.value = "";
+  }, 1800);
+}
+</script>
