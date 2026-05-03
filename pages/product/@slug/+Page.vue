@@ -19,7 +19,7 @@
     </section>
 
     <aside>
-      <div class="card bg-white lg:sticky lg:top-24">
+      <div class="card purchase-card bg-white lg:sticky lg:top-24">
         <div class="card-body space-y-5">
           <div>
             <div class="text-sm text-[#6e6e73]">当前价格</div>
@@ -31,24 +31,24 @@
 
           <label class="flex flex-col gap-1.5">
             <span class="label-text font-medium">联系邮箱</span>
-            <input v-model="form.contactValue" type="email" class="input input-bordered w-full" placeholder="name@example.com" />
+            <input v-model="form.contactValue" type="email" class="store-input w-full" placeholder="name@example.com" />
           </label>
           <p class="-mt-2 text-xs text-[#6e6e73]">用于自动发货和售后联系。</p>
 
           <label class="flex flex-col gap-1.5">
             <span class="label-text font-medium">购买数量</span>
-            <input v-model.number="form.quantity" type="number" :min="product.minBuy" :max="product.maxBuy" class="input input-bordered w-full" />
+            <input v-model.number="form.quantity" type="number" :min="product.minBuy" :max="product.maxBuy" class="store-input w-full" />
           </label>
 
           <label class="flex flex-col gap-1.5">
             <span class="label-text font-medium">备注</span>
-            <textarea v-model="form.buyerNote" class="textarea textarea-bordered w-full" rows="3" placeholder="可填写订单备注"></textarea>
+            <textarea v-model="form.buyerNote" class="store-input min-h-28 w-full resize-y py-3" rows="3" placeholder="可填写订单备注"></textarea>
           </label>
 
           <div class="space-y-2">
             <div class="text-sm font-medium">支付方式</div>
             <div class="grid gap-3">
-              <label v-for="method in paymentMethods" :key="method.provider" class="rounded-[22px] border border-base-300 p-4">
+              <label v-for="method in paymentMethods" :key="method.provider" class="rounded-[22px] border border-[#d2d2d7] bg-white p-4 text-[#1d1d1f] transition hover:border-[#0071e3]">
                 <div class="flex items-center justify-between gap-3">
                   <span>{{ method.label }}</span>
                   <input v-model="form.paymentProvider" type="radio" class="radio radio-primary radio-sm" :value="method.provider" />
@@ -60,7 +60,7 @@
           <div v-if="form.paymentProvider === 'EPAY'" class="space-y-2">
             <div class="text-sm font-medium">易支付渠道</div>
             <div class="grid gap-3 md:grid-cols-2">
-              <label v-for="channel in epayChannels" :key="channel.value" class="rounded-[22px] border border-base-300 p-4">
+              <label v-for="channel in epayChannels" :key="channel.value" class="rounded-[22px] border border-[#d2d2d7] bg-white p-4 text-[#1d1d1f] transition hover:border-[#0071e3]">
                 <div class="flex items-center justify-between gap-3">
                   <span>{{ channel.label }}</span>
                   <input v-model="form.paymentChannel" type="radio" class="radio radio-primary radio-sm" :value="channel.value" />
@@ -197,5 +197,31 @@ function escapeHtml(value: string) {
   height: auto;
   margin: 1rem auto;
   border-radius: 24px;
+}
+
+.purchase-card {
+  color: #1d1d1f;
+}
+
+.store-input {
+  border-radius: 14px;
+  border: 1px solid #d2d2d7;
+  background: #ffffff;
+  color: #1d1d1f;
+  padding: 0 1rem;
+  min-height: 3.35rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  outline: none;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.04);
+}
+
+.store-input::placeholder {
+  color: #86868b;
+}
+
+.store-input:focus {
+  border-color: #0071e3;
+  box-shadow: 0 0 0 4px rgb(0 113 227 / 0.14);
 }
 </style>

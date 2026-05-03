@@ -11,7 +11,7 @@
     </section>
   </div>
 
-  <div v-else class="drawer lg:drawer-open min-h-screen bg-base-200">
+  <div v-else class="admin-shell drawer lg:drawer-open min-h-screen bg-base-200">
     <input id="admin-drawer" type="checkbox" class="drawer-toggle" />
     <div class="drawer-content flex flex-col min-w-0">
       <!-- 移动端 Navbar -->
@@ -94,7 +94,7 @@
 
         <!-- Navigation -->
         <div class="p-4 flex-1 overflow-y-auto">
-          <ul class="menu menu-md w-full gap-1 p-0">
+          <ul class="admin-nav menu menu-md w-full gap-1 p-0">
             <li><a href="/admin" :class="{'active': currentPath === '/admin'}">仪表盘</a></li>
             <li><a href="/admin/categories" :class="{'active': currentPath?.startsWith('/admin/categories')}">分类管理</a></li>
             <li><a href="/admin/products" :class="{'active': currentPath?.startsWith('/admin/products')}">商品管理</a></li>
@@ -240,3 +240,31 @@ onMounted(() => {
   }
 });
 </script>
+
+<style scoped>
+.admin-shell :deep(.drawer-side aside) {
+  background: #192129;
+  color: #e8eef7;
+}
+
+.admin-shell :deep(.admin-nav a) {
+  min-height: 2.8rem;
+  border-radius: 14px;
+  color: #aeb8c7;
+  font-weight: 600;
+}
+
+.admin-shell :deep(.admin-nav a:hover) {
+  background: #232d38;
+  color: #ffffff;
+}
+
+.admin-shell :deep(.admin-nav a.active) {
+  background: #273444;
+  color: #ffffff;
+}
+
+.admin-shell :deep(.drawer-side .border-t) {
+  border-color: #2b3542;
+}
+</style>

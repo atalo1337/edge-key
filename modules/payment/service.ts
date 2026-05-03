@@ -232,7 +232,7 @@ export async function createPaymentForOrder(orderNo: string, prisma?: PrismaClie
     }
 
     const result = {
-      payUrl: returnUrl,
+      payUrl: `/order/${order.orderNo}?token=${encodeURIComponent(order.queryToken)}`,
       raw: {
         mode: "wallet",
         addresses: config.walletAddresses.map((item) => ({
