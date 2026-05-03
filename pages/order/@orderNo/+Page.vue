@@ -32,7 +32,7 @@
             <div class="flex items-center justify-between gap-3">
               <div>
                 <div class="text-sm font-semibold">选择钱包地址</div>
-                <p class="text-xs text-[#6e6e73]">请按订单金额转账，完成后联系管理员确认入账。</p>
+                <p class="text-xs text-[#6e6e73]">请按订单金额转账，到账后填写交易哈希自动验证。</p>
               </div>
               <span class="rounded-full bg-white px-3 py-1 text-xs font-medium">{{ formatCents(order.amount) }}</span>
             </div>
@@ -64,6 +64,7 @@
                 <AppButton size="sm" variant="primary" :loading="verifyingTx" :disabled="!txHash || !selectedWallet" @click="handleVerifyCryptoPayment">验证入账并完成支付</AppButton>
                 <span class="text-xs text-[#6e6e73]">仅验证转入上方钱包地址的 USDT/USDC。</span>
               </div>
+              <p class="mt-2 text-xs leading-5 text-[#86868b]">转账完成后链上确认和节点同步可能需要约 1 分钟；如果第一次提示未匹配或查询失败，请稍等片刻再试。</p>
               <p v-if="verifyMessage" class="mt-2 text-sm text-success">{{ verifyMessage }}</p>
             </div>
             <p v-if="paymentError" class="text-sm text-error">{{ paymentError }}</p>
