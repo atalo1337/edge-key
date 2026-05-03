@@ -208,6 +208,12 @@ const supportedErc20Contracts: Record<string, string> = {
   USDT: "0xdac17f958d2ee523a2206206994597c13d831ec7",
   USDC: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
 };
+const ethereumRpcUrls = [
+  "https://eth.llamarpc.com",
+  "https://ethereum.publicnode.com",
+  "https://rpc.ankr.com/eth",
+  "https://cloudflare-eth.com",
+];
 
 type VerifiedCryptoTransfer = {
   txHash: string;
@@ -298,21 +304,40 @@ async function verifyTrc20Transfer(txHash: string, wallet: CryptoWalletAddress):
 }
 
 async function verifyErc20Transfer(txHash: string, wallet: CryptoWalletAddress): Promise<VerifiedCryptoTransfer | null> {
-  const response = await fetch("https://eth.llamarpc.com", {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "eth_getTransactionReceipt",
-      params: [txHash],
-    }),
-  });
-  if (!response.ok) {
+  let payload: any = null;
+  let lastError: unknown = null;
+
+  for (const rpcUrl of ethereumRpcUrls) {
+    try {
+      const response = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "eth_getTransactionReceipt",
+          params: [txHash],
+        }),
+      });
+      if (!response.ok) {
+        lastError = `${rpcUrl} returned ${response.status}`;
+        continue;
+      }
+
+      payload = await response.json() as any;
+      if (!payload?.error) break;
+      lastError = payload.error;
+      payload = null;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  if (!payload) {
+    logger.error(lastError instanceof Error ? lastError : String(lastError ?? "unknown"), { event: "crypto.erc20.rpc_failed", txHash });
     throw externalServiceError("ERC20 链上查询失败，请稍后重试", "ETH_RPC_QUERY_FAILED");
   }
 
-  const payload = await response.json() as any;
   const receipt = payload.result;
   if (!receipt || receipt.status !== "0x1") return null;
 
