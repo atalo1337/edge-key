@@ -13,6 +13,11 @@ enum AdminStatus {
   DISABLED
 }
 
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
 enum CategoryStatus {
   ACTIVE
   DISABLED
@@ -121,6 +126,17 @@ model Admin {
   operationLogs AdminOperationLog[]
 }
 
+model User {
+  id           Int        @id @default(autoincrement())
+  username     String     @unique
+  email        String     @unique
+  passwordHash String
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  orders       Order[]
+}
+
 model SiteSetting {
   id             Int      @id @default(1)
   siteName       String
@@ -195,6 +211,7 @@ model Card {
 
 model Order {
   id                  Int             @id @default(autoincrement())
+  userId              Int?
   orderNo             String          @unique
   queryToken          String
   productId           Int
@@ -217,12 +234,14 @@ model Order {
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @updatedAt
   product             Product         @relation(fields: [productId], references: [id])
+  user                User?           @relation(fields: [userId], references: [id])
   cards               Card[]
   deliveries          OrderDelivery[]
   paymentLogs         PaymentLog[]
   emailLogs           EmailLog[]
 
   @@index([productId])
+  @@index([userId, createdAt])
   @@index([status, createdAt])
   @@index([paymentStatus, createdAt])
   @@index([deliveryStatus, createdAt])

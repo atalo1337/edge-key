@@ -29,14 +29,14 @@ declare module "@auth/core/types" {
     user?: Session["user"] & {
       id?: string;
       username?: string;
-      role?: "admin";
+      role?: "admin" | "user";
     };
   }
 
   interface User {
     id?: string;
     username?: string;
-    role?: "admin";
+    role?: "admin" | "user";
   }
 }
 

@@ -5,6 +5,10 @@ export async function hashAdminPassword(password: string) {
   return bcrypt.hash(password, 10);
 }
 
+export async function hashUserPassword(password: string) {
+  return bcrypt.hash(password, 10);
+}
+
 export async function verifyAdminPassword(password: string, hash: string) {
   // 兼容旧 SHA-256 哈希（不以 $2b$ 开头）
   if (!hash.startsWith("$2b$") && !hash.startsWith("$2a$")) {

@@ -4,8 +4,10 @@ import type { PrismaClient } from "../../generated/prisma/client";
 import { conflictError, notFoundError } from "../../lib/app-error";
 import { validateOrderInput } from "../../lib/validators/order";
 import { getAdminContext, logAdminOperation } from "../auth/service";
+import { getOptionalUserSession } from "../auth/service";
 import { getAdminProductById } from "../catalog/service";
-import { createPaymentForOrder, getPaymentConfigs, handlePaymentNotify } from "../payment/service";
+import { createPaymentForOrder, getCryptoCnyUsdRate, getCryptoPayableAmountCents, getPaymentConfigs, handlePaymentNotify } from "../payment/service";
+import { deliverOrder } from "../delivery/service";
 import { closeOrderRecord, createOrderRecord, findOrderById, findOrderWithProduct, listOrderRecords } from "./repository";
 import { generateOrderNo, generateQueryToken } from "./number";
 
@@ -46,7 +48,13 @@ export async function createOrder(input: {
   buyerNote?: string;
 }) {
   const { prisma } = getOrderContext();
-  const { contactValue } = validateOrderInput(input);
+  const userSession = getOptionalUserSession();
+  if (!userSession?.id) {
+    throw conflictError("请先登录用户账号后再购买", "USER_LOGIN_REQUIRED");
+  }
+  const userId = Number(userSession.id);
+  const userEmail = userSession.email ?? "";
+  const { contactValue } = validateOrderInput({ ...input, contactValue: input.contactValue || userEmail });
   const product = await getAdminProductById(input.productId, prisma);
 
   if (!product || product.status !== "ACTIVE") {
@@ -66,6 +74,7 @@ export async function createOrder(input: {
   const order = await createOrderRecord(prisma, {
     orderNo,
     queryToken,
+    userId,
     productId: product.id,
     productNameSnapshot: product.name,
     unitPrice: product.price,
@@ -78,6 +87,32 @@ export async function createOrder(input: {
     paymentChannel,
   });
 
+  if (isTestUser(userSession.username)) {
+    await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        paymentOrderNo: `TEST-${order.orderNo}`,
+        status: "PAID",
+        paymentStatus: "PAID",
+        paidAt: new Date(),
+      },
+    });
+    try {
+      await deliverOrder(prisma, order.orderNo);
+    } catch {}
+    return {
+      id: order.id,
+      orderNo: order.orderNo,
+      queryToken: order.queryToken,
+      amount: order.amount,
+      paymentProvider: order.paymentProvider,
+      paymentChannel: order.paymentChannel,
+      paymentStatus: "PAID" as const,
+      payUrl: `/order/${order.orderNo}?token=${encodeURIComponent(order.queryToken)}`,
+      raw: { mode: "test-user" },
+    };
+  }
+
   return {
     id: order.id,
     orderNo: order.orderNo,
@@ -87,6 +122,11 @@ export async function createOrder(input: {
     paymentChannel: order.paymentChannel,
     ...(await createPaymentForOrder(order.orderNo, prisma)),
   };
+}
+
+function isTestUser(username?: string | null) {
+  const configured = (process.env.TEST_USERNAMES || "admin,test").split(",").map((item) => item.trim().toLowerCase()).filter(Boolean);
+  return Boolean(username && configured.includes(username.toLowerCase()));
 }
 
 export async function getOrderForQuery(
@@ -154,6 +194,8 @@ export async function getOrderForQuery(
     amount: order.amount,
     paymentProvider: order.paymentProvider,
     paymentMode: paymentConfig?.paymentMode ?? "gateway",
+    cryptoPayableAmount: order.paymentProvider === "BEPUSDT" && paymentConfig?.paymentMode === "wallet" ? getCryptoPayableAmountCents(order.amount) : null,
+    cryptoCnyUsdRate: order.paymentProvider === "BEPUSDT" && paymentConfig?.paymentMode === "wallet" ? getCryptoCnyUsdRate() : null,
     cryptoWalletAddresses,
     productSlug: order.product.slug,
     createdAt: order.createdAt.toISOString(),
@@ -222,6 +264,39 @@ export async function closeOrder(orderId: number) {
   };
 }
 
+export async function clearAllOrders() {
+  const adminContext = getAdminContext();
+  const { prisma } = adminContext;
+  const adminId = Number(adminContext.session?.user?.id);
+
+  const count = await prisma.order.count();
+  await prisma.$transaction([
+    prisma.paymentLog.deleteMany({}),
+    prisma.emailLog.deleteMany({ where: { orderId: { not: null } } }),
+    prisma.orderDelivery.deleteMany({}),
+    prisma.card.updateMany({
+      where: { orderId: { not: null } },
+      data: {
+        orderId: null,
+        status: "UNUSED",
+        soldAt: null,
+      },
+    }),
+    prisma.order.deleteMany({}),
+  ]);
+
+  await logAdminOperation(
+    {
+      action: "CLEAR_ORDERS",
+      targetType: "Order",
+      detail: `deleted=${count}`,
+    },
+    { prisma, adminId },
+  );
+
+  return { count };
+}
+
 export async function getDashboardMetrics(prisma?: PrismaClient) {
   const client = prisma ?? getOrderContext().prisma;
   const today = new Date();
@@ -258,7 +333,7 @@ export async function getDashboardMetrics(prisma?: PrismaClient) {
 
   return [
     { label: "今日订单", value: String(todayOrders) },
-    { label: "今日成交额", value: (paidAmount / 100).toFixed(2) },
+    { label: "今日成交额", value: `人民币 ${(paidAmount / 100).toFixed(2)}` },
     { label: "商品数量", value: String(productCount) },
     { label: "剩余卡密", value: String(availableCards) },
   ];

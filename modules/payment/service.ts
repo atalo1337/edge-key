@@ -214,6 +214,7 @@ const ethereumRpcUrls = [
   "https://rpc.ankr.com/eth",
   "https://cloudflare-eth.com",
 ];
+const defaultCnyUsdRate = 7.2;
 
 type VerifiedCryptoTransfer = {
   txHash: string;
@@ -250,6 +251,16 @@ function parseTokenAmountToCents(rawAmount: unknown, decimalsValue: unknown) {
   const amount = BigInt(rawText);
   const divisor = 10n ** BigInt(decimals);
   return Number((amount * 100n) / divisor);
+}
+
+export function getCryptoCnyUsdRate() {
+  const rate = Number(process.env.CNY_USD_RATE || defaultCnyUsdRate);
+  return Number.isFinite(rate) && rate > 0 ? rate : defaultCnyUsdRate;
+}
+
+export function getCryptoPayableAmountCents(cnyAmountCents: number) {
+  const rate = getCryptoCnyUsdRate();
+  return Math.ceil((cnyAmountCents / rate));
 }
 
 function extractErc20AddressFromTopic(topic?: string) {
@@ -648,7 +659,8 @@ export async function verifyCryptoWalletPaymentForOrder(
     throw badRequestError("未匹配到该订单的钱包入账，请确认 TxID、网络、币种和收款地址", "CRYPTO_TX_NOT_MATCHED");
   }
 
-  if (verified.amount < order.amount) {
+  const expectedCryptoAmount = getCryptoPayableAmountCents(order.amount);
+  if (verified.amount < expectedCryptoAmount) {
     await createPaymentLogRecord(client, {
       orderId: order.id,
       provider: "BEPUSDT",
@@ -656,14 +668,16 @@ export async function verifyCryptoWalletPaymentForOrder(
       paymentOrderNo: txHash,
       eventType: "CRYPTO_TX_AMOUNT_MISMATCH",
       rawPayload: JSON.stringify({
-        expectedAmount: order.amount,
+        expectedAmount: expectedCryptoAmount,
+        orderAmountCny: order.amount,
+        cnyUsdRate: getCryptoCnyUsdRate(),
         actualAmount: verified.amount,
         transfer: verified,
       }),
       verifyStatus: "FAILED",
-      message: `链上到账金额不足：expected=${order.amount}, actual=${verified.amount}`,
+      message: `链上到账金额不足：expected=${expectedCryptoAmount}, actual=${verified.amount}`,
     });
-    throw badRequestError("链上到账金额不足，请按订单金额完成转账", "CRYPTO_TX_AMOUNT_MISMATCH");
+    throw badRequestError("链上到账金额不足，请按页面显示的 USDT/USDC 金额完成转账", "CRYPTO_TX_AMOUNT_MISMATCH");
   }
 
   const updated = await updateOrderPayment(client, order.orderNo, {

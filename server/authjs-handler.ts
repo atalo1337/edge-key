@@ -9,6 +9,7 @@ import { logger } from "../lib/logger";
 import { verifyAdminPassword, hashAdminPassword } from "../modules/auth/crypto";
 
 const ADMIN_ROLE = "admin" as const;
+const USER_ROLE = "user" as const;
 const loginAttemptStore = new Map<string, { count: number; expiresAt: number }>();
 
 interface AuthContext {
@@ -48,7 +49,7 @@ function getClientIp(request: Request) {
 
 function isCredentialsCallbackRequest(request: Request) {
   const url = new URL(request.url);
-  return request.method === "POST" && url.pathname.endsWith("/api/auth/callback/credentials");
+  return request.method === "POST" && url.pathname.startsWith("/api/auth/callback/");
 }
 
 function isRateLimited(request: Request) {
@@ -102,6 +103,35 @@ async function findAdminByCredentials(prisma: PrismaClient, username: string, pa
   };
 }
 
+async function findUserByCredentials(prisma: PrismaClient, login: string, password: string) {
+  const normalized = login.trim().toLowerCase();
+  const user = await prisma.user.findFirst({
+    where: {
+      OR: [
+        { username: login.trim() },
+        { email: normalized },
+      ],
+    },
+  });
+
+  if (!user || user.status !== "ACTIVE") {
+    return null;
+  }
+
+  const valid = await verifyAdminPassword(password, user.passwordHash);
+  if (!valid) {
+    return null;
+  }
+
+  return {
+    id: String(user.id),
+    name: user.username,
+    email: user.email,
+    username: user.username,
+    role: USER_ROLE,
+  };
+}
+
 function createAuthjsConfig(prisma: PrismaClient) {
   return {
     basePath: "/api/auth",
@@ -115,6 +145,7 @@ function createAuthjsConfig(prisma: PrismaClient) {
     },
     providers: [
       CredentialsProvider({
+        id: "admin-credentials",
         name: "Credentials",
         credentials: {
           username: { label: "Username", type: "text", placeholder: "admin" },
@@ -133,12 +164,33 @@ function createAuthjsConfig(prisma: PrismaClient) {
           return findAdminByCredentials(prisma, username, password);
         },
       }),
+      CredentialsProvider({
+        id: "user-credentials",
+        name: "UserCredentials",
+        credentials: {
+          username: { label: "Username or Email", type: "text" },
+          password: { label: "Password", type: "password" },
+        },
+        async authorize(credentials) {
+          const usernameRaw = credentials?.username;
+          const passwordRaw = credentials?.password;
+          const username = typeof usernameRaw === "string" ? usernameRaw.trim() : "";
+          const password = typeof passwordRaw === "string" ? passwordRaw : "";
+
+          if (!username || !password) {
+            return null;
+          }
+
+          return findUserByCredentials(prisma, username, password);
+        },
+      }),
     ],
     callbacks: {
       async jwt({ token, user }) {
         if (user) {
           token.id = user.id;
           token.username = user.username;
+          token.email = user.email;
           token.role = user.role;
         }
         return token;
@@ -147,7 +199,8 @@ function createAuthjsConfig(prisma: PrismaClient) {
         if (session.user) {
           session.user.id = typeof token.id === "string" ? token.id : undefined;
           session.user.username = typeof token.username === "string" ? token.username : undefined;
-          session.user.role = token.role === ADMIN_ROLE ? ADMIN_ROLE : undefined;
+          session.user.email = typeof token.email === "string" ? token.email : session.user.email;
+          session.user.role = token.role === ADMIN_ROLE || token.role === USER_ROLE ? token.role : undefined;
         }
         return session;
       },

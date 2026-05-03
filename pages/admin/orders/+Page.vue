@@ -24,6 +24,7 @@
         <input v-model="filter.endDate" type="date" class="input input-sm input-bordered w-40" />
         <AppButton size="sm" variant="primary" @click="handleSearch">搜索</AppButton>
         <AppButton size="sm" variant="ghost" @click="handleReset">重置</AppButton>
+        <AppButton size="sm" variant="danger" :loading="clearing" @click="handleClearOrders">清空历史订单</AppButton>
       </div>
 
       <DataTable
@@ -61,6 +62,7 @@ import { formatCents } from "../../../lib/utils/money";
 import { getDeliveryStatusLabel, getDeliveryStatusType, getOrderStatusLabel, getOrderStatusType, getPaymentProviderLabel, getPaymentStatusLabel, getPaymentStatusType } from "../../../lib/utils/order-status";
 import StatusTag from "../../../components/StatusTag.vue";
 import { onQueryOrders } from "./queryOrders.telefunc";
+import { onClearOrders } from "./clearOrders.telefunc";
 import type { Data } from "./+data";
 
 const { orders } = useData<Data>();
@@ -68,6 +70,7 @@ const { orders } = useData<Data>();
 const PAGE_SIZE = 20;
 const currentPage = ref(1);
 const orderPage = ref(orders);
+const clearing = ref(false);
 
 const filter = reactive({ orderNo: "", productName: "", paymentProvider: "", status: "", startDate: "", endDate: "" });
 
@@ -110,5 +113,17 @@ async function handleReset() {
   filter.startDate = "";
   filter.endDate = "";
   await fetchPage(1);
+}
+
+async function handleClearOrders() {
+  const ok = window.confirm("确认清空全部历史订单、支付日志和发货记录？此操作不可撤销。");
+  if (!ok) return;
+  clearing.value = true;
+  try {
+    await onClearOrders();
+    await fetchPage(1);
+  } finally {
+    clearing.value = false;
+  }
 }
 </script>

@@ -1,7 +1,8 @@
 import { getContext } from "telefunc";
 import type { PrismaClient } from "../../generated/prisma/client";
-import { badRequestError, notFoundError, unauthorizedError } from "../../lib/app-error";
-import { hashAdminPassword, verifyAdminPassword } from "./crypto";
+import { badRequestError, conflictError, notFoundError, unauthorizedError } from "../../lib/app-error";
+import { isEmail } from "../../lib/validators/email";
+import { hashAdminPassword, hashUserPassword, verifyAdminPassword } from "./crypto";
 
 export function assertAdminAccess() {
   const context = getContext<{ session?: { user?: { role?: string } } }>();
@@ -24,6 +25,78 @@ export function getAdminContext() {
   }
 
   return context;
+}
+
+export function getUserContext() {
+  const context = getContext<{
+    prisma: PrismaClient;
+    session?: { user?: { id?: string; username?: string; email?: string; role?: string } };
+  }>();
+
+  if (context.session?.user?.role !== "user") {
+    throw unauthorizedError("请先登录用户账号", "USER_UNAUTHORIZED");
+  }
+
+  return context;
+}
+
+export function getOptionalUserSession() {
+  const context = getContext<{
+    prisma: PrismaClient;
+    session?: { user?: { id?: string; username?: string; email?: string; role?: string } };
+  }>();
+  return context.session?.user?.role === "user" ? context.session.user : null;
+}
+
+function normalizeUsername(value: string) {
+  return value.trim();
+}
+
+export async function registerUser(input: {
+  username: string;
+  email: string;
+  password: string;
+}) {
+  const context = getContext<{ prisma: PrismaClient }>();
+  const username = normalizeUsername(input.username ?? "");
+  const email = String(input.email ?? "").trim().toLowerCase();
+  const password = String(input.password ?? "");
+
+  if (!/^[a-zA-Z0-9_]{3,32}$/.test(username)) {
+    throw badRequestError("用户名只能包含字母、数字和下划线，长度 3-32 位", "USERNAME_INVALID");
+  }
+  if (!isEmail(email)) {
+    throw badRequestError("邮箱格式不正确", "USER_EMAIL_INVALID");
+  }
+  if (password.length < 8) {
+    throw badRequestError("密码长度不能少于 8 位", "USER_PASSWORD_TOO_SHORT");
+  }
+
+  const existing = await context.prisma.user.findFirst({
+    where: {
+      OR: [
+        { username },
+        { email },
+      ],
+    },
+  });
+  if (existing) {
+    throw conflictError("用户名或邮箱已被注册", "USER_ALREADY_EXISTS");
+  }
+
+  const user = await context.prisma.user.create({
+    data: {
+      username,
+      email,
+      passwordHash: await hashUserPassword(password),
+    },
+  });
+
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+  };
 }
 
 export async function updateAdminProfile(input: {

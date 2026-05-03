@@ -44,6 +44,7 @@ export function createOrderRecord(
   input: {
     orderNo: string;
     queryToken: string;
+    userId?: number | null;
     productId: number;
     productNameSnapshot: string;
     unitPrice: number;
@@ -60,6 +61,7 @@ export function createOrderRecord(
     data: {
       orderNo: input.orderNo,
       queryToken: input.queryToken,
+      userId: input.userId ?? null,
       productId: input.productId,
       productNameSnapshot: input.productNameSnapshot,
       unitPrice: input.unitPrice,

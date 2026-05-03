@@ -29,9 +29,14 @@
 
           <div class="h-px bg-black/10"></div>
 
+          <div v-if="!isUserLoggedIn" class="rounded-[22px] bg-[#f5f5f7] p-4 text-sm text-[#424245]">
+            购买前请先登录用户账号，订单会自动记录到你的账号下。
+            <a :href="`/auth/login?redirect=${encodeURIComponent(currentPath)}`" class="ml-1 font-semibold text-[#0071e3]">去登录</a>
+          </div>
+
           <label class="flex flex-col gap-1.5">
             <span class="label-text font-medium">联系邮箱</span>
-            <input v-model="form.contactValue" type="email" class="store-input w-full" placeholder="name@example.com" />
+            <input v-model="form.contactValue" type="email" class="store-input w-full" placeholder="name@example.com" :disabled="!isUserLoggedIn" />
           </label>
           <p class="-mt-2 text-xs text-[#6e6e73]">用于自动发货和售后联系。</p>
 
@@ -69,7 +74,7 @@
             </div>
           </div>
 
-          <AppButton variant="primary" :loading="submitting" :disabled="!paymentMethods.length" @click="handleCreateOrder">提交订单</AppButton>
+          <AppButton variant="primary" :loading="submitting" :disabled="!paymentMethods.length || !isUserLoggedIn" @click="handleCreateOrder">提交订单</AppButton>
           <p v-if="!paymentMethods.length" class="text-sm text-warning">当前暂无可用支付方式，请联系管理员。</p>
           <p v-if="errorMessage" class="text-sm text-error">{{ errorMessage }}</p>
         </div>
@@ -81,8 +86,9 @@
 <script setup lang="ts">
 import AppButton from "../../../components/AppButton.vue";
 import { normalizeTelefuncError } from "../../../lib/app-error";
-import { reactive, ref } from "vue";
+import { computed, reactive, ref } from "vue";
 import { useData } from "vike-vue/useData";
+import { usePageContext } from "vike-vue/usePageContext";
 import { isEmail } from "../../../lib/validators/email";
 import { formatCents } from "../../../lib/utils/money";
 import { onCreateOrder } from "./createOrder.telefunc";
@@ -94,6 +100,7 @@ import type { Data } from "./+data";
 import emptyCoverUrl from "../../../assets/empty.jpg";
 
 const { product, paymentMethods } = useData<Data>();
+const pageContext = usePageContext();
 const submitting = ref(false);
 const errorMessage = ref("");
 const epayChannels = [
@@ -103,11 +110,13 @@ const epayChannels = [
 
 const form = reactive({
   quantity: product?.minBuy ?? 1,
-  contactValue: "",
+  contactValue: pageContext.session?.user?.email ?? "",
   buyerNote: "",
   paymentProvider: (paymentMethods[0]?.provider ?? "BEPUSDT") as PaymentProvider,
   paymentChannel: "alipay_h5",
 });
+const isUserLoggedIn = computed(() => pageContext.session?.user?.role === "user");
+const currentPath = computed(() => pageContext.urlPathname || `/product/${product?.slug ?? ""}`);
 
 let mobile = false;
 onMounted(() => {
@@ -125,6 +134,10 @@ const descriptionHtml = formatDescriptionHtml(product?.description || "");
 
 async function handleCreateOrder() {
   if (!product) return;
+  if (!isUserLoggedIn.value) {
+    window.location.href = `/auth/login?redirect=${encodeURIComponent(currentPath.value)}`;
+    return;
+  }
 
   const contactEmail = form.contactValue.trim();
   if (!contactEmail) {

@@ -22,8 +22,16 @@
               <path fill-rule="evenodd" d="M15.988 3.012A2.25 2.25 0 0 1 18 5.25v6.5A2.25 2.25 0 0 1 15.75 14H13.5v-3.379a3 3 0 0 0-.879-2.121l-3.12-3.121a3 3 0 0 0-1.402-.791 2.252 2.252 0 0 1 1.913-1.576A2.25 2.25 0 0 1 12.25 1h1.5a2.25 2.25 0 0 1 2.238 2.012ZM11.5 3.25a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 .75.75v.25h-3v-.25Z" clip-rule="evenodd" />
               <path d="M3.5 6A1.5 1.5 0 0 0 2 7.5v9A1.5 1.5 0 0 0 3.5 18h7a1.5 1.5 0 0 0 1.5-1.5v-5.879a1.5 1.5 0 0 0-.44-1.06L8.44 6.439A1.5 1.5 0 0 0 7.378 6H3.5Z" />
             </svg>
-            订单查询
+            我的订单
           </AppButton>
+          <template v-if="isUserLoggedIn">
+            <span class="hidden text-sm text-[#6e6e73] md:inline">{{ pageContext.session?.user?.username }}</span>
+            <button class="rounded-full px-4 py-2 text-sm font-semibold text-[#0071e3] hover:bg-[#f5f5f7]" @click="handleUserLogout">退出</button>
+          </template>
+          <template v-else>
+            <AppButton href="/auth/login" variant="ghost" size="sm">登录</AppButton>
+            <AppButton href="/auth/register" variant="primary" size="sm">注册</AppButton>
+          </template>
           <!-- <a href="/admin" class="btn btn-primary btn-sm">后台</a> -->
         </nav>
       </div>
@@ -91,6 +99,21 @@ const supportContactItems = computed(() => {
 const footerText = computed(() => pageContext.site?.footerText || "");
 
 const isAdminRoute = computed(() => pageContext.urlPathname?.startsWith("/admin"));
+const isUserLoggedIn = computed(() => pageContext.session?.user?.role === "user");
+
+async function handleUserLogout() {
+  const token = await fetch("/api/auth/csrf").then(r => r.json()).then((d: any) => d.csrfToken);
+  const form = document.createElement("form");
+  form.method = "post";
+  form.action = "/api/auth/signout?callbackUrl=/";
+  const csrf = document.createElement("input");
+  csrf.type = "hidden";
+  csrf.name = "csrfToken";
+  csrf.value = token;
+  form.appendChild(csrf);
+  document.body.appendChild(form);
+  form.submit();
+}
 </script>
 
 <style>

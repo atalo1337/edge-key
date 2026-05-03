@@ -10,7 +10,7 @@
           使用管理员账号登录后台，进行商品、库存、订单和支付配置管理。
         </p>
         <div v-if="errorMsg" class="alert alert-error text-sm">{{ errorMsg }}</div>
-        <form class="space-y-4" method="post" action="/api/auth/callback/credentials?callbackUrl=/admin">
+        <form class="space-y-4" method="post" action="/api/auth/callback/admin-credentials?callbackUrl=/admin">
           <input type="hidden" name="csrfToken" :value="csrfToken" />
           <label class="flex flex-col gap-1.5">
             <span class="text-sm font-medium text-slate-200">用户名</span>

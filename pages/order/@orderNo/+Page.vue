@@ -34,7 +34,12 @@
                 <div class="text-sm font-semibold">选择钱包地址</div>
                 <p class="text-xs text-[#6e6e73]">请按订单金额转账，到账后填写交易哈希自动验证。</p>
               </div>
-              <span class="rounded-full bg-white px-3 py-1 text-xs font-medium">{{ formatCents(order.amount) }}</span>
+              <span class="rounded-full bg-white px-3 py-1 text-xs font-medium">人民币 {{ formatCents(order.amount) }}</span>
+            </div>
+            <div class="rounded-[22px] bg-white p-4 text-sm text-[#1d1d1f]">
+              <div class="text-xs font-semibold text-[#6e6e73]">USDT/USDC 应付金额</div>
+              <div class="mt-1 text-2xl font-semibold">{{ formatCents(order.cryptoPayableAmount ?? order.amount) }} {{ selectedWallet?.currency || 'USDT' }}</div>
+              <p class="mt-1 text-xs text-[#86868b]">商品价格统一按人民币记录，钱包支付按汇率 {{ order.cryptoCnyUsdRate || '-' }} 折算为美元稳定币。</p>
             </div>
             <div class="grid gap-3">
               <label v-for="wallet in order.cryptoWalletAddresses" :key="wallet.id" class="rounded-[22px] border p-4 transition" :class="selectedWalletId === wallet.id ? 'border-neutral bg-white shadow-sm' : 'border-base-300 bg-white/60'">

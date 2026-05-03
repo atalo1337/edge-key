@@ -2,26 +2,29 @@
   <div class="mx-auto">
 
     <div class="tabs tabs-lift">
-      <a class="tab" :class="{ 'tab-active': activeTab === 'query' }" @click="activeTab = 'query'">订单查询</a>
-      <a class="tab" :class="{ 'tab-active': activeTab === 'local' }" @click="activeTab = 'local'">
-        本地订单
-        <span v-if="localOrders.length" class="indicator-item badge badge-primary badge-sm ml-1">{{ localOrders.length }}</span>
+      <a class="tab" :class="{ 'tab-active': activeTab === 'account' }" @click="activeTab = 'account'">
+        账号订单
+        <span v-if="accountOrders.length" class="indicator-item badge badge-primary badge-sm ml-1">{{ accountOrders.length }}</span>
       </a>
+      <a class="tab" :class="{ 'tab-active': activeTab === 'query' }" @click="activeTab = 'query'">手动查询</a>
     </div>
 
-    <!-- 本地订单 -->
-    <div v-if="activeTab === 'local'" class="card bg-base-100 shadow-sm rounded-tl-none">
+    <div v-if="activeTab === 'account'" class="card bg-base-100 shadow-sm rounded-tl-none">
       <div class="card-body">
-        <div v-if="!localOrders.length" class="flex flex-col items-center gap-2 py-8 text-base-content/40">
+        <div v-if="!isUserLoggedIn" class="py-8 text-sm text-base-content/60">
+          登录后可以查看该账号下的全部订单。
+          <a href="/auth/login?redirect=/query" class="link link-primary">去登录</a>
+        </div>
+        <div v-else-if="!accountOrders.length" class="flex flex-col items-center gap-2 py-8 text-base-content/40">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
           </svg>
-          <p class="text-sm">暂无本地订单，在本设备下单后会自动保存在此</p>
+          <p class="text-sm">暂无账号订单。</p>
         </div>
 
         <div v-else class="space-y-2 max-h-96 overflow-y-auto pr-1">
           <a
-            v-for="o in localOrders" :key="o.orderNo"
+            v-for="o in accountOrders" :key="o.orderNo"
             :href="`/order/${o.orderNo}?token=${encodeURIComponent(o.queryToken)}`"
             class="flex items-center justify-between px-4 py-3 rounded-xl border border-base-200 hover:border-primary/30 hover:bg-base-50 transition-all group"
           >
@@ -70,22 +73,23 @@
 
 <script setup lang="ts">
 import { normalizeTelefuncError } from "../../lib/app-error";
-import { ref, onMounted } from "vue";
+import { computed, ref } from "vue";
 import AppButton from "../../components/AppButton.vue";
 import { onQueryOrder } from "./queryOrder.telefunc";
-import { getLocalOrders, type LocalOrder } from "../../lib/local-orders";
 import { formatCents } from "../../lib/utils/money";
+import { useData } from "vike-vue/useData";
+import { usePageContext } from "vike-vue/usePageContext";
+import type { Data } from "./+data";
 
-const activeTab = ref<"local" | "query">("query");
+const { orders } = useData<Data>();
+const pageContext = usePageContext();
+const activeTab = ref<"account" | "query">("account");
 const orderNo = ref("");
 const queryToken = ref("");
 const errorMessage = ref("");
 const querying = ref(false);
-const localOrders = ref<LocalOrder[]>([]);
-
-onMounted(() => {
-  localOrders.value = getLocalOrders();
-});
+const accountOrders = computed(() => orders);
+const isUserLoggedIn = computed(() => pageContext.session?.user?.role === "user");
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" });
