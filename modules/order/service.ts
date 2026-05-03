@@ -6,7 +6,7 @@ import { validateOrderInput } from "../../lib/validators/order";
 import { getAdminContext, logAdminOperation } from "../auth/service";
 import { getOptionalUserSession } from "../auth/service";
 import { getAdminProductById } from "../catalog/service";
-import { createPaymentForOrder, getCryptoCnyUsdRate, getCryptoPayableAmountCents, getPaymentConfigs, handlePaymentNotify } from "../payment/service";
+import { createPaymentForOrder, getCryptoCnyUsdRate, getCryptoPayableAmountMicros, getPaymentConfigs, handlePaymentNotify } from "../payment/service";
 import { deliverOrder } from "../delivery/service";
 import { closeOrderRecord, createOrderRecord, findOrderById, findOrderWithProduct, listOrderRecords } from "./repository";
 import { generateOrderNo, generateQueryToken } from "./number";
@@ -194,7 +194,7 @@ export async function getOrderForQuery(
     amount: order.amount,
     paymentProvider: order.paymentProvider,
     paymentMode: paymentConfig?.paymentMode ?? "gateway",
-    cryptoPayableAmount: order.paymentProvider === "BEPUSDT" && paymentConfig?.paymentMode === "wallet" ? getCryptoPayableAmountCents(order.amount) : null,
+    cryptoPayableAmountMicros: order.paymentProvider === "BEPUSDT" && paymentConfig?.paymentMode === "wallet" ? getCryptoPayableAmountMicros(order.amount) : null,
     cryptoCnyUsdRate: order.paymentProvider === "BEPUSDT" && paymentConfig?.paymentMode === "wallet" ? getCryptoCnyUsdRate() : null,
     cryptoWalletAddresses,
     productSlug: order.product.slug,
@@ -333,7 +333,7 @@ export async function getDashboardMetrics(prisma?: PrismaClient) {
 
   return [
     { label: "今日订单", value: String(todayOrders) },
-    { label: "今日成交额", value: `人民币 ${(paidAmount / 100).toFixed(2)}` },
+    { label: "今日成交额（人民币）", value: (paidAmount / 100).toFixed(2) },
     { label: "商品数量", value: String(productCount) },
     { label: "剩余卡密", value: String(availableCards) },
   ];

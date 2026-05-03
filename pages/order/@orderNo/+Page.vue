@@ -38,17 +38,20 @@
             </div>
             <div class="rounded-[22px] bg-white p-4 text-sm text-[#1d1d1f]">
               <div class="text-xs font-semibold text-[#6e6e73]">USDT/USDC 应付金额</div>
-              <div class="mt-1 text-2xl font-semibold">{{ formatCents(order.cryptoPayableAmount ?? order.amount) }} {{ selectedWallet?.currency || 'USDT' }}</div>
-              <p class="mt-1 text-xs text-[#86868b]">商品价格统一按人民币记录，钱包支付按汇率 {{ order.cryptoCnyUsdRate || '-' }} 折算为美元稳定币。</p>
+              <div class="mt-1 text-2xl font-semibold">{{ formatCryptoMicros(order.cryptoPayableAmountMicros ?? 0) }} {{ selectedWallet?.currency || 'USDT' }}</div>
+              <p class="mt-1 text-xs text-[#86868b]">人民币总价 {{ formatCents(order.amount) }}，按 1 USDT/USDC = {{ order.cryptoCnyUsdRate || '-' }} RMB 折算。请按上方稳定币金额转账。</p>
             </div>
             <div class="grid gap-3">
-              <label v-for="wallet in order.cryptoWalletAddresses" :key="wallet.id" class="rounded-[22px] border p-4 transition" :class="selectedWalletId === wallet.id ? 'border-neutral bg-white shadow-sm' : 'border-base-300 bg-white/60'">
+              <label v-for="wallet in order.cryptoWalletAddresses" :key="wallet.id" class="rounded-[22px] border p-4 transition" :class="selectedWalletId === wallet.id ? 'border-[#0071e3] bg-white shadow-sm' : 'border-[#d2d2d7] bg-white/80'">
                 <div class="flex items-start justify-between gap-3">
                   <div>
                     <div class="font-semibold">{{ wallet.label }}</div>
                     <div class="mt-1 text-sm text-[#6e6e73]">{{ wallet.currency }} / {{ wallet.network }}</div>
                   </div>
-                  <input v-model="selectedWalletId" type="radio" class="radio radio-sm" :value="wallet.id" />
+                  <input v-model="selectedWalletId" type="radio" class="sr-only" :value="wallet.id" />
+                  <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2" :class="selectedWalletId === wallet.id ? 'border-[#0071e3]' : 'border-[#d2d2d7]'">
+                    <span v-if="selectedWalletId === wallet.id" class="h-2.5 w-2.5 rounded-full bg-[#0071e3]"></span>
+                  </span>
                 </div>
                 <div class="mt-3 break-all rounded-2xl bg-[#f5f5f7] px-3 py-2 font-mono text-xs">{{ wallet.address }}</div>
               </label>
@@ -100,7 +103,7 @@ import { normalizeTelefuncError } from "../../../lib/app-error";
 import { computed, ref, onMounted } from "vue";
 import AppButton from "../../../components/AppButton.vue";
 import { useData } from "vike-vue/useData";
-import { formatCents } from "../../../lib/utils/money";
+import { formatCents, formatCryptoMicros } from "../../../lib/utils/money";
 import { getDeliveryStatusLabel, getDeliveryStatusType, getOrderStatusLabel, getOrderStatusType, getPaymentProviderLabel, getPaymentStatusLabel, getPaymentStatusType } from "../../../lib/utils/order-status";
 import StatusTag from "../../../components/StatusTag.vue";
 import { onCreatePayment } from "./createPayment.telefunc";

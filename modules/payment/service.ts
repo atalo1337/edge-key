@@ -214,13 +214,14 @@ const ethereumRpcUrls = [
   "https://rpc.ankr.com/eth",
   "https://cloudflare-eth.com",
 ];
-const defaultCnyUsdRate = 7.2;
+const defaultCnyUsdRate = 7;
+const cryptoUnit = 1_000_000;
 
 type VerifiedCryptoTransfer = {
   txHash: string;
   network: "ERC20" | "TRC20";
   currency: string;
-  amount: number;
+  amountMicros: number;
   toAddress: string;
   contractAddress?: string;
   raw: unknown;
@@ -241,7 +242,7 @@ function normalizeAddress(value: string) {
   return value.trim().toLowerCase();
 }
 
-function parseTokenAmountToCents(rawAmount: unknown, decimalsValue: unknown) {
+function parseTokenAmountToMicros(rawAmount: unknown, decimalsValue: unknown) {
   const rawText = String(rawAmount ?? "").trim();
   if (!/^\d+$/.test(rawText)) return null;
 
@@ -250,7 +251,7 @@ function parseTokenAmountToCents(rawAmount: unknown, decimalsValue: unknown) {
 
   const amount = BigInt(rawText);
   const divisor = 10n ** BigInt(decimals);
-  return Number((amount * 100n) / divisor);
+  return Number((amount * BigInt(cryptoUnit)) / divisor);
 }
 
 export function getCryptoCnyUsdRate() {
@@ -258,9 +259,9 @@ export function getCryptoCnyUsdRate() {
   return Number.isFinite(rate) && rate > 0 ? rate : defaultCnyUsdRate;
 }
 
-export function getCryptoPayableAmountCents(cnyAmountCents: number) {
+export function getCryptoPayableAmountMicros(cnyAmountCents: number) {
   const rate = getCryptoCnyUsdRate();
-  return Math.ceil((cnyAmountCents / rate));
+  return Math.ceil((cnyAmountCents / 100 / rate) * cryptoUnit);
 }
 
 function extractErc20AddressFromTopic(topic?: string) {
@@ -294,17 +295,17 @@ async function verifyTrc20Transfer(txHash: string, wallet: CryptoWalletAddress):
     const toAddress = String(transfer.to_address ?? transfer.toAddress ?? "").trim();
     if (symbol !== expectedCurrency || normalizeAddress(toAddress) !== expectedAddress) continue;
 
-    const amount = parseTokenAmountToCents(
+    const amountMicros = parseTokenAmountToMicros(
       transfer.amount_str ?? transfer.quant ?? transfer.amount ?? transfer.value,
       transfer.decimals ?? transfer.tokenDecimal ?? transfer.tokenInfo?.tokenDecimal ?? 6,
     );
-    if (amount === null) continue;
+    if (amountMicros === null) continue;
 
     return {
       txHash,
       network: "TRC20",
       currency: expectedCurrency,
-      amount,
+      amountMicros,
       toAddress,
       contractAddress: transfer.contract_address ?? transfer.contractAddress,
       raw: data,
@@ -367,14 +368,14 @@ async function verifyErc20Transfer(txHash: string, wallet: CryptoWalletAddress):
     if (extractErc20AddressFromTopic(topics[2]) !== expectedAddress) continue;
 
     const rawAmount = String(log.data ?? "0x0");
-    const amount = parseTokenAmountToCents(BigInt(rawAmount).toString(), 6);
-    if (amount === null) continue;
+    const amountMicros = parseTokenAmountToMicros(BigInt(rawAmount).toString(), 6);
+    if (amountMicros === null) continue;
 
     return {
       txHash,
       network: "ERC20",
       currency: expectedCurrency,
-      amount,
+      amountMicros,
       toAddress: wallet.address,
       contractAddress: expectedContract,
       raw: receipt,
@@ -659,8 +660,8 @@ export async function verifyCryptoWalletPaymentForOrder(
     throw badRequestError("未匹配到该订单的钱包入账，请确认 TxID、网络、币种和收款地址", "CRYPTO_TX_NOT_MATCHED");
   }
 
-  const expectedCryptoAmount = getCryptoPayableAmountCents(order.amount);
-  if (verified.amount < expectedCryptoAmount) {
+  const expectedCryptoAmountMicros = getCryptoPayableAmountMicros(order.amount);
+  if (verified.amountMicros < expectedCryptoAmountMicros) {
     await createPaymentLogRecord(client, {
       orderId: order.id,
       provider: "BEPUSDT",
@@ -668,14 +669,14 @@ export async function verifyCryptoWalletPaymentForOrder(
       paymentOrderNo: txHash,
       eventType: "CRYPTO_TX_AMOUNT_MISMATCH",
       rawPayload: JSON.stringify({
-        expectedAmount: expectedCryptoAmount,
+        expectedAmountMicros: expectedCryptoAmountMicros,
         orderAmountCny: order.amount,
         cnyUsdRate: getCryptoCnyUsdRate(),
-        actualAmount: verified.amount,
+        actualAmountMicros: verified.amountMicros,
         transfer: verified,
       }),
       verifyStatus: "FAILED",
-      message: `链上到账金额不足：expected=${expectedCryptoAmount}, actual=${verified.amount}`,
+      message: `链上到账金额不足：expectedMicros=${expectedCryptoAmountMicros}, actualMicros=${verified.amountMicros}`,
     });
     throw badRequestError("链上到账金额不足，请按页面显示的 USDT/USDC 金额完成转账", "CRYPTO_TX_AMOUNT_MISMATCH");
   }
@@ -726,7 +727,7 @@ export async function verifyCryptoWalletPaymentForOrder(
     alreadyPaid: false,
     isPaid: true,
     txHash,
-    amount: verified.amount,
+    amountMicros: verified.amountMicros,
     currency: verified.currency,
     network: verified.network,
   };

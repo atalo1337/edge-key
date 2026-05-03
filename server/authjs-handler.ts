@@ -142,6 +142,7 @@ function createAuthjsConfig(prisma: PrismaClient) {
     },
     pages: {
       signIn: "/admin/login",
+      error: "/auth/error",
     },
     providers: [
       CredentialsProvider({
