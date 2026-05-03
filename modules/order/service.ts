@@ -71,7 +71,7 @@ export async function createOrder(input: {
   const queryToken = generateQueryToken();
   let paymentChannel: string | null = null;
   if (input.paymentProvider === "EPAY") {
-    paymentChannel = input.paymentChannel === "wxpay" ? "wxpay" : "alipay";
+    paymentChannel = input.paymentChannel?.trim() || "alipay";
   } else if (input.paymentProvider === "ALIPAY") {
     paymentChannel = input.paymentChannel ?? "alipay_h5";
   }

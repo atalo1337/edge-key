@@ -1,6 +1,6 @@
 import { assertAdminAccess } from "../../../modules/auth/service";
 import { savePaymentConfig } from "../../../modules/payment/service";
-import type { CryptoWalletAddress, PaymentProvider } from "../../../modules/payment/types";
+import type { CryptoWalletAddress, EpayInterface, EpayProfile, PaymentProvider } from "../../../modules/payment/types";
 
 export async function onSavePaymentConfig(input: {
   provider: PaymentProvider;
@@ -22,6 +22,8 @@ export async function onSavePaymentConfig(input: {
   key?: string;
   merchantPrivateKey?: string;
   platformPublicKey?: string;
+  epayProfiles?: EpayProfile[];
+  epayInterfaces?: EpayInterface[];
   notifyUrl?: string;
   returnUrl?: string;
   alipayAppId?: string;

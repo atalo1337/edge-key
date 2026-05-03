@@ -19,6 +19,13 @@ interface EpayConfig {
   returnUrl?: string;
 }
 
+const supportedChannels = new Set(["alipay", "wxpay", "qqpay", "usdt"]);
+
+function normalizePaymentChannel(value?: string) {
+  const channel = String(value || "").trim().toLowerCase();
+  return supportedChannels.has(channel) ? channel : "alipay";
+}
+
 function normalizeBaseUrl(value: string) {
   return value.replace(/\/+$/, "");
 }
@@ -95,7 +102,7 @@ async function createEpayV2Payment(config: EpayConfig, input: Parameters<Payment
     throw badRequestError("易支付 V2 配置不完整", "EPAY_V2_CONFIG_INCOMPLETE");
   }
 
-  const paymentChannel = input.paymentChannel === "wxpay" ? "wxpay" : "alipay";
+  const paymentChannel = normalizePaymentChannel(input.paymentChannel);
   const payload: Record<string, string | number> = {
     pid: config.pid,
     method: config.epayV2Method || "jump",
@@ -209,7 +216,7 @@ export function createEpayAdapter(config: EpayConfig): PaymentProviderAdapter {
         throw badRequestError("Epay 配置不完整", "EPAY_CONFIG_INCOMPLETE");
       }
 
-      const paymentChannel = input.paymentChannel === "wxpay" ? "wxpay" : "alipay";
+      const paymentChannel = normalizePaymentChannel(input.paymentChannel);
 
       const payload = {
         pid: config.pid,

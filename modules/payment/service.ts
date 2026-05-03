@@ -8,7 +8,7 @@ import { getAdminContext, logAdminOperation } from "../auth/service";
 import { notifyOrderPaid } from "../email/service";
 import { getSiteSetting } from "../site/service";
 import { createPaymentLogRecord, getPaymentConfigRecord, listPaymentConfigRecords, upsertPaymentConfigRecord } from "./repository";
-import type { CryptoWalletAddress, PaymentConfigValue, PaymentMethodItem, PaymentProvider } from "./types";
+import type { CryptoWalletAddress, EpayChannel, EpayDevice, EpayInterface, EpayProfile, PaymentConfigValue, PaymentMethodItem, PaymentProvider } from "./types";
 import { createBepusdtAdapter } from "./bepusdt";
 import { createEpayAdapter } from "./epay";
 import { createAlipayAdapter, queryAlipayTrade } from "./alipay";
@@ -45,6 +45,8 @@ const defaultPaymentConfigs: Record<PaymentProvider, PaymentConfigValue> = {
     epayV2Device: "pc",
     merchantPrivateKey: "",
     platformPublicKey: "",
+    epayProfiles: [],
+    epayInterfaces: [],
     notifyUrl: "/api/payments/epay/notify",
     returnUrl: "/order/{orderNo}?token={token}",
   },
@@ -93,19 +95,126 @@ function normalizeWalletAddresses(value: unknown): CryptoWalletAddress[] {
     .filter((item) => item.address);
 }
 
+const epayChannelLabels: Record<EpayChannel, string> = {
+  alipay: "支付宝",
+  wxpay: "微信",
+  qqpay: "QQ钱包",
+  usdt: "USDT",
+};
+const epayChannelValues = new Set(Object.keys(epayChannelLabels));
+
+function normalizeEpayChannel(value: unknown): EpayChannel {
+  const channel = String(value ?? "").trim().toLowerCase();
+  return epayChannelValues.has(channel) ? channel as EpayChannel : "alipay";
+}
+
+function normalizeEpayDevice(value: unknown): EpayDevice {
+  const device = String(value ?? "").trim().toLowerCase();
+  return device === "pc" || device === "mobile" || device === "wechat" ? device : "all";
+}
+
+function normalizeEpayProfiles(value: unknown, fallback?: Partial<PaymentConfigValue>): EpayProfile[] {
+  const items = Array.isArray(value) ? value : [];
+  const normalized = items
+    .map((item, index) => {
+      const raw = item as Partial<EpayProfile>;
+      const version = raw.epayApiVersion === "v2" ? "v2" : "v1";
+      return {
+        id: String(raw.id || `epay-profile-${index + 1}`),
+        name: String(raw.name || `配置 ${index + 1}`).trim(),
+        baseUrl: String(raw.baseUrl || "").trim(),
+        pid: String(raw.pid || "").trim(),
+        key: String(raw.key || "").trim(),
+        merchantPrivateKey: String(raw.merchantPrivateKey || "").trim(),
+        platformPublicKey: String(raw.platformPublicKey || "").trim(),
+        epayApiVersion: version,
+        epayMapi: Boolean(raw.epayMapi),
+        epayOrderCheck: Boolean(raw.epayOrderCheck),
+        epayOrderTimeout: Math.max(300, Number(raw.epayOrderTimeout || 300)),
+        epayOrderTitle: String(raw.epayOrderTitle || "商品订单号:${trade_no}").trim(),
+        epayV2Method: raw.epayV2Method === "web" ? "web" : "jump",
+        epayV2Device: raw.epayV2Device === "mobile" ? "mobile" : "pc",
+      } satisfies EpayProfile;
+    })
+    .filter((item) => item.baseUrl || item.pid || item.key || item.merchantPrivateKey || item.platformPublicKey);
+
+  if (normalized.length) return normalized;
+
+  const legacyProfile = {
+    id: "epay-profile-1",
+    name: String(fallback?.name || "风").trim(),
+    baseUrl: String(fallback?.baseUrl || "").trim(),
+    pid: String(fallback?.pid || "").trim(),
+    key: String(fallback?.key || "").trim(),
+    merchantPrivateKey: String(fallback?.merchantPrivateKey || "").trim(),
+    platformPublicKey: String(fallback?.platformPublicKey || "").trim(),
+    epayApiVersion: fallback?.epayApiVersion === "v2" ? "v2" : "v1",
+    epayMapi: Boolean(fallback?.epayMapi),
+    epayOrderCheck: Boolean(fallback?.epayOrderCheck),
+    epayOrderTimeout: Math.max(300, Number(fallback?.epayOrderTimeout || 300)),
+    epayOrderTitle: String(fallback?.epayOrderTitle || "商品订单号:${trade_no}").trim(),
+    epayV2Method: fallback?.epayV2Method === "web" ? "web" : "jump",
+    epayV2Device: fallback?.epayV2Device === "mobile" ? "mobile" : "pc",
+  } satisfies EpayProfile;
+
+  return legacyProfile.baseUrl || legacyProfile.pid || legacyProfile.key || legacyProfile.merchantPrivateKey || legacyProfile.platformPublicKey
+    ? [legacyProfile]
+    : [];
+}
+
+function normalizeEpayInterfaces(value: unknown, profiles: EpayProfile[]): EpayInterface[] {
+  const profileIds = new Set(profiles.map((profile) => profile.id));
+  const defaultConfigId = profiles[0]?.id || "";
+  const items = Array.isArray(value) ? value : [];
+  const normalized = items
+    .map((item, index) => {
+      const raw = item as Partial<EpayInterface>;
+      const channel = normalizeEpayChannel(raw.channel);
+      const configId = profileIds.has(String(raw.configId || "")) ? String(raw.configId) : defaultConfigId;
+      return {
+        id: String(raw.id || `epay-interface-${index + 1}`),
+        name: String(raw.name || epayChannelLabels[channel]).trim(),
+        channel,
+        configId,
+        enabled: raw.enabled !== false,
+        sort: Number.isFinite(Number(raw.sort)) ? Number(raw.sort) : index,
+        device: normalizeEpayDevice(raw.device),
+      } satisfies EpayInterface;
+    })
+    .filter((item) => item.configId || !profiles.length);
+
+  if (normalized.length || !profiles.length) return normalized;
+
+  return (["alipay", "wxpay", "qqpay", "usdt"] as EpayChannel[]).map((channel, index) => ({
+    id: `epay-interface-${channel}`,
+    name: epayChannelLabels[channel],
+    channel,
+    configId: defaultConfigId,
+    enabled: index < 2,
+    sort: index,
+    device: "all",
+  }));
+}
+
 function normalizePaymentConfig(record: Awaited<ReturnType<typeof getPaymentConfigRecord>>, provider: PaymentProvider): PaymentConfigValue {
   const defaults = defaultPaymentConfigs[provider];
   if (!record) return defaults;
 
   try {
     const parsed = JSON.parse(record.configJson) as Partial<PaymentConfigValue>;
-    return {
+    const merged = {
       ...defaults,
       ...parsed,
-      walletAddresses: normalizeWalletAddresses(parsed.walletAddresses),
       provider,
       name: record.name,
       isEnabled: record.isEnabled,
+    };
+    const epayProfiles = provider === "EPAY" ? normalizeEpayProfiles(parsed.epayProfiles, merged) : [];
+    return {
+      ...merged,
+      walletAddresses: normalizeWalletAddresses(parsed.walletAddresses),
+      epayProfiles,
+      epayInterfaces: provider === "EPAY" ? normalizeEpayInterfaces(parsed.epayInterfaces, epayProfiles) : [],
     };
   } catch {
     return {
@@ -129,6 +238,17 @@ export async function listEnabledPaymentMethods(prisma?: PrismaClient): Promise<
       enabled: value.isEnabled,
       baseUrl: value.baseUrl,
       paymentMode: value.paymentMode,
+      epayInterfaces: provider === "EPAY"
+        ? (value.epayInterfaces ?? [])
+            .filter((item) => item.enabled !== false)
+            .sort((left, right) => left.sort - right.sort)
+            .map((item) => ({
+              id: item.id,
+              label: item.name || epayChannelLabels[item.channel],
+              channel: item.channel,
+              configName: value.epayProfiles?.find((profile) => profile.id === item.configId)?.name || "",
+            }))
+        : undefined,
     };
   });
 }
@@ -149,24 +269,29 @@ export async function savePaymentConfig(input: PaymentConfigValue) {
   const { prisma } = adminContext;
   const adminId = Number(adminContext.session?.user?.id);
   validatePaymentConfigInput(input as any);
+  const epayProfiles = input.provider === "EPAY" ? normalizeEpayProfiles(input.epayProfiles, input) : [];
+  const epayInterfaces = input.provider === "EPAY" ? normalizeEpayInterfaces(input.epayInterfaces, epayProfiles) : [];
+  const primaryEpayProfile = epayProfiles[0];
 
   const config = {
-    baseUrl: input.baseUrl?.trim() || "",
+    baseUrl: input.provider === "EPAY" ? (primaryEpayProfile?.baseUrl || input.baseUrl?.trim() || "") : input.baseUrl?.trim() || "",
     paymentMode: input.paymentMode === "wallet" ? "wallet" : "gateway",
     walletAddresses: normalizeWalletAddresses(input.walletAddresses),
     appId: input.appId?.trim() || "",
     appSecret: input.appSecret?.trim() || "",
-    pid: input.pid?.trim() || "",
-    key: input.key?.trim() || "",
-    epayApiVersion: input.epayApiVersion === "v2" ? "v2" : "v1",
-    epayMapi: Boolean(input.epayMapi),
-    epayOrderCheck: Boolean(input.epayOrderCheck),
-    epayOrderTimeout: Math.max(300, Number(input.epayOrderTimeout || 300)),
-    epayOrderTitle: input.epayOrderTitle?.trim() || "商品订单号:${trade_no}",
-    epayV2Method: input.epayV2Method === "web" ? "web" : "jump",
-    epayV2Device: input.epayV2Device === "mobile" ? "mobile" : "pc",
-    merchantPrivateKey: input.merchantPrivateKey?.trim() || "",
-    platformPublicKey: input.platformPublicKey?.trim() || "",
+    pid: input.provider === "EPAY" ? (primaryEpayProfile?.pid || input.pid?.trim() || "") : input.pid?.trim() || "",
+    key: input.provider === "EPAY" ? (primaryEpayProfile?.key || input.key?.trim() || "") : input.key?.trim() || "",
+    epayApiVersion: input.provider === "EPAY" ? (primaryEpayProfile?.epayApiVersion || (input.epayApiVersion === "v2" ? "v2" : "v1")) : input.epayApiVersion === "v2" ? "v2" : "v1",
+    epayMapi: input.provider === "EPAY" ? Boolean(primaryEpayProfile?.epayMapi) : Boolean(input.epayMapi),
+    epayOrderCheck: input.provider === "EPAY" ? Boolean(primaryEpayProfile?.epayOrderCheck) : Boolean(input.epayOrderCheck),
+    epayOrderTimeout: input.provider === "EPAY" ? Math.max(300, Number(primaryEpayProfile?.epayOrderTimeout || 300)) : Math.max(300, Number(input.epayOrderTimeout || 300)),
+    epayOrderTitle: input.provider === "EPAY" ? (primaryEpayProfile?.epayOrderTitle || "商品订单号:${trade_no}") : input.epayOrderTitle?.trim() || "商品订单号:${trade_no}",
+    epayV2Method: input.provider === "EPAY" ? (primaryEpayProfile?.epayV2Method === "web" ? "web" : "jump") : input.epayV2Method === "web" ? "web" : "jump",
+    epayV2Device: input.provider === "EPAY" ? (primaryEpayProfile?.epayV2Device === "mobile" ? "mobile" : "pc") : input.epayV2Device === "mobile" ? "mobile" : "pc",
+    merchantPrivateKey: input.provider === "EPAY" ? (primaryEpayProfile?.merchantPrivateKey || input.merchantPrivateKey?.trim() || "") : input.merchantPrivateKey?.trim() || "",
+    platformPublicKey: input.provider === "EPAY" ? (primaryEpayProfile?.platformPublicKey || input.platformPublicKey?.trim() || "") : input.platformPublicKey?.trim() || "",
+    epayProfiles,
+    epayInterfaces,
     notifyUrl: input.notifyUrl?.trim() || "",
     returnUrl: input.returnUrl?.trim() || "",
     alipayAppId: input.alipayAppId?.trim() || "",
@@ -201,6 +326,68 @@ function createProviderAdapter(config: PaymentConfigValue) {
   if (config.provider === "ALIPAY") return createAlipayAdapter(config);
   if (config.provider === "STRIPE") return createStripeAdapter(config);
   return createEpayAdapter(config);
+}
+
+function resolveEpayPaymentConfig(config: PaymentConfigValue, paymentChannel?: string | null) {
+  const profiles = normalizeEpayProfiles(config.epayProfiles, config);
+  const interfaces = normalizeEpayInterfaces(config.epayInterfaces, profiles);
+  const rawChannel = String(paymentChannel || "").trim();
+  const interfaceId = rawChannel.startsWith("epay:") ? rawChannel.slice("epay:".length) : "";
+  const selectedInterface = interfaceId
+    ? interfaces.find((item) => item.id === interfaceId && item.enabled !== false)
+    : interfaces.find((item) => item.channel === normalizeEpayChannel(rawChannel) && item.enabled !== false);
+  if (interfaceId && !selectedInterface) {
+    throw badRequestError("该易支付接口已关闭或不存在", "EPAY_INTERFACE_UNAVAILABLE");
+  }
+  const selectedProfile = profiles.find((item) => item.id === selectedInterface?.configId) ?? profiles[0];
+  const channel = selectedInterface?.channel ?? normalizeEpayChannel(rawChannel);
+
+  if (!selectedProfile) {
+    return { config, channel };
+  }
+
+  return {
+    channel,
+    config: {
+      ...config,
+      name: selectedInterface?.name || selectedProfile.name || config.name,
+      baseUrl: selectedProfile.baseUrl || config.baseUrl,
+      pid: selectedProfile.pid || config.pid,
+      key: selectedProfile.key || config.key,
+      merchantPrivateKey: selectedProfile.merchantPrivateKey || config.merchantPrivateKey,
+      platformPublicKey: selectedProfile.platformPublicKey || config.platformPublicKey,
+      epayApiVersion: selectedProfile.epayApiVersion || config.epayApiVersion,
+      epayMapi: selectedProfile.epayMapi ?? config.epayMapi,
+      epayOrderCheck: selectedProfile.epayOrderCheck ?? config.epayOrderCheck,
+      epayOrderTimeout: selectedProfile.epayOrderTimeout ?? config.epayOrderTimeout,
+      epayOrderTitle: selectedProfile.epayOrderTitle || config.epayOrderTitle,
+      epayV2Method: selectedProfile.epayV2Method || config.epayV2Method,
+      epayV2Device: selectedProfile.epayV2Device || config.epayV2Device,
+    } satisfies PaymentConfigValue,
+  };
+}
+
+function resolveEpayNotifyConfig(config: PaymentConfigValue, payload: Record<string, string>) {
+  const profiles = normalizeEpayProfiles(config.epayProfiles, config);
+  if (!profiles.length) return config;
+
+  const payloadPid = String(payload.pid || "").trim();
+  const selectedProfile = profiles.find((profile) => profile.pid === payloadPid) ?? profiles[0];
+  return {
+    ...config,
+    baseUrl: selectedProfile.baseUrl || config.baseUrl,
+    pid: selectedProfile.pid || config.pid,
+    key: selectedProfile.key || config.key,
+    merchantPrivateKey: selectedProfile.merchantPrivateKey || config.merchantPrivateKey,
+    platformPublicKey: selectedProfile.platformPublicKey || config.platformPublicKey,
+    epayApiVersion: selectedProfile.epayApiVersion || config.epayApiVersion,
+    epayMapi: selectedProfile.epayMapi ?? config.epayMapi,
+    epayOrderCheck: selectedProfile.epayOrderCheck ?? config.epayOrderCheck,
+    epayOrderTimeout: selectedProfile.epayOrderTimeout ?? config.epayOrderTimeout,
+    epayOrderTitle: selectedProfile.epayOrderTitle || config.epayOrderTitle,
+    epayV2Method: selectedProfile.epayV2Method || config.epayV2Method,
+    epayV2Device: selectedProfile.epayV2Device || config.epayV2Device,
+  } satisfies PaymentConfigValue;
 }
 
 async function getBaseOrigin(prisma: PrismaClient) {
@@ -419,7 +606,9 @@ export async function createPaymentForOrder(orderNo: string, prisma?: PrismaClie
   if (order.paymentStatus === "PAID") throw conflictError("订单已支付", "ORDER_ALREADY_PAID");
 
   const configs = await getPaymentConfigs(client);
-  const config = configs[order.paymentProvider];
+  const storedConfig = configs[order.paymentProvider];
+  const epaySelection = storedConfig.provider === "EPAY" ? resolveEpayPaymentConfig(storedConfig, order.paymentChannel) : null;
+  const config = epaySelection?.config ?? storedConfig;
   if (!config.isEnabled) throw conflictError(`${config.name} 当前未启用`, "PAYMENT_PROVIDER_DISABLED");
 
   const isWalletPayment = config.provider === "BEPUSDT" && config.paymentMode === "wallet";
@@ -477,7 +666,7 @@ export async function createPaymentForOrder(orderNo: string, prisma?: PrismaClie
     productName: order.productNameSnapshot,
     notifyUrl,
     returnUrl,
-    paymentChannel: order.paymentChannel ?? undefined,
+    paymentChannel: epaySelection?.channel ?? order.paymentChannel ?? undefined,
     clientIp: getRequestContext()?.clientIp || "127.0.0.1",
   });
 
@@ -760,7 +949,9 @@ export async function handlePaymentNotify(
   source: string,
 ) {
   const configs = await getPaymentConfigs(prisma);
-  const adapter = createProviderAdapter(configs[provider]);
+  const baseConfig = configs[provider];
+  const adapterConfig = provider === "EPAY" ? resolveEpayNotifyConfig(baseConfig, payload) : baseConfig;
+  const adapter = createProviderAdapter(adapterConfig);
   const verified = await adapter.verifyNotify(payload);
   const order = verified.orderNo ? await findOrderRecord(prisma, verified.orderNo) : null;
   const rawPayload = JSON.stringify(verified.raw);

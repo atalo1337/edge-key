@@ -1,27 +1,27 @@
 <template>
-  <section class="card bg-base-100">
+  <section class="rounded-[28px] border border-[#d2d2d7] bg-white text-[#1d1d1f] shadow-sm">
     <div class="card-body space-y-5">
       <div class="flex items-center justify-between gap-4 max-md:flex-col max-md:items-start">
         <div>
           <h1 class="text-2xl font-semibold tracking-normal">{{ title }}</h1>
-          <p class="text-sm text-base-content/70">配置支付参数，并控制该支付方式是否在前台展示。</p>
+          <p class="text-sm text-[#6e6e73]">配置支付参数，并控制该支付方式是否在前台展示。</p>
         </div>
         <label class="label cursor-pointer gap-3">
-          <span class="label-text font-medium">启用</span>
+          <span class="font-medium text-[#424245]">启用</span>
           <input v-model="form.isEnabled" type="checkbox" class="toggle toggle-primary" />
         </label>
       </div>
 
       <div class="grid gap-4 md:grid-cols-2">
         <label class="flex flex-col gap-1.5">
-          <span class="label-text font-medium">显示名称</span>
-          <input v-model="form.name" class="input input-bordered w-full" />
+          <span class="font-medium text-[#424245]">显示名称</span>
+          <input v-model="form.name" class="admin-input" />
         </label>
         <label class="flex flex-col gap-1.5">
-          <span class="label-text font-medium">网关地址</span>
+          <span class="font-medium text-[#424245]">网关地址</span>
           <input
             v-model="form.baseUrl"
-            class="input input-bordered w-full"
+            class="admin-input"
             placeholder="https://pay.example.com"
             :disabled="isBaseUrlReadonly"
             :readonly="isBaseUrlReadonly"
@@ -33,12 +33,12 @@
 
       <div class="grid gap-4 md:grid-cols-2">
         <label class="flex flex-col gap-1.5">
-          <span class="label-text font-medium">通知地址</span>
-          <input v-model="form.notifyUrl" class="input input-bordered w-full" placeholder="/api/payments/epay/notify" />
+          <span class="font-medium text-[#424245]">通知地址</span>
+          <input v-model="form.notifyUrl" class="admin-input" placeholder="/api/payments/epay/notify" />
         </label>
         <label class="flex flex-col gap-1.5">
-          <span class="label-text font-medium">返回地址</span>
-          <input v-model="form.returnUrl" class="input input-bordered w-full" placeholder="/order/{orderNo}?token={token}" />
+          <span class="font-medium text-[#424245]">返回地址</span>
+          <input v-model="form.returnUrl" class="admin-input" placeholder="/order/{orderNo}?token={token}" />
         </label>
       </div>
 
@@ -168,3 +168,25 @@ async function handleSave() {
   }
 }
 </script>
+
+<style scoped>
+.admin-input {
+  min-height: 3rem;
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid #d2d2d7;
+  background: #ffffff;
+  color: #1d1d1f;
+  padding: 0 1rem;
+  outline: none;
+}
+
+.admin-input::placeholder {
+  color: #86868b;
+}
+
+.admin-input:focus {
+  border-color: #0071e3;
+  box-shadow: 0 0 0 4px rgb(0 113 227 / 0.14);
+}
+</style>

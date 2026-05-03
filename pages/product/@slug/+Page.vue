@@ -67,7 +67,10 @@
             <div class="grid gap-3 md:grid-cols-2">
               <label v-for="channel in epayChannels" :key="channel.value" class="rounded-[22px] border border-[#d2d2d7] bg-white p-4 text-[#1d1d1f] transition hover:border-[#0071e3]">
                 <div class="flex items-center justify-between gap-3">
-                  <span>{{ channel.label }}</span>
+                  <span>
+                    <span class="block font-semibold">{{ channel.label }}</span>
+                    <span v-if="channel.configName" class="mt-0.5 block text-xs text-[#86868b]">{{ channel.configName }}</span>
+                  </span>
                   <input v-model="form.paymentChannel" type="radio" class="radio radio-primary radio-sm" :value="channel.value" />
                 </div>
               </label>
@@ -103,10 +106,28 @@ const { product, paymentMethods } = useData<Data>();
 const pageContext = usePageContext();
 const submitting = ref(false);
 const errorMessage = ref("");
-const epayChannels = [
-  { value: "alipay", label: "支付宝" },
-  { value: "wxpay", label: "微信支付" },
-] as const;
+const epayChannelLabels = {
+  alipay: "支付宝",
+  wxpay: "微信",
+  qqpay: "QQ钱包",
+  usdt: "USDT",
+} as const;
+const epayMethod = computed(() => paymentMethods.find((method) => method.provider === "EPAY"));
+const epayChannels = computed(() => {
+  const dynamicChannels = epayMethod.value?.epayInterfaces?.length
+    ? epayMethod.value.epayInterfaces.map((item) => ({
+        value: `epay:${item.id}`,
+        label: item.label || epayChannelLabels[item.channel] || item.channel,
+        configName: item.configName,
+      }))
+    : null;
+  return dynamicChannels ?? [
+    { value: "alipay", label: "支付宝", configName: "" },
+    { value: "wxpay", label: "微信", configName: "" },
+    { value: "qqpay", label: "QQ钱包", configName: "" },
+    { value: "usdt", label: "USDT", configName: "" },
+  ];
+});
 
 const form = reactive({
   quantity: product?.minBuy ?? 1,
@@ -121,14 +142,22 @@ const currentPath = computed(() => pageContext.urlPathname || `/product/${produc
 let mobile = false;
 onMounted(() => {
   mobile = isMobile();
-  form.paymentChannel = mobile ? "alipay_h5" : "alipay_pc";
+  if (form.paymentProvider === "EPAY") form.paymentChannel = epayChannels.value[0]?.value || "alipay";
+  else if (form.paymentProvider === "ALIPAY") form.paymentChannel = mobile ? "alipay_h5" : "alipay_pc";
 });
 
 watch(() => form.paymentProvider, (provider) => {
-  if (provider === "EPAY") form.paymentChannel = "alipay";
+  if (provider === "EPAY") form.paymentChannel = epayChannels.value[0]?.value || "alipay";
   else if (provider === "ALIPAY") form.paymentChannel = mobile ? "alipay_h5" : "alipay_pc";
   else form.paymentChannel = "";
 });
+
+watch(epayChannels, (channels) => {
+  if (form.paymentProvider !== "EPAY") return;
+  if (!channels.some((channel) => channel.value === form.paymentChannel)) {
+    form.paymentChannel = channels[0]?.value || "alipay";
+  }
+}, { immediate: true });
 
 const descriptionHtml = formatDescriptionHtml(product?.description || "");
 

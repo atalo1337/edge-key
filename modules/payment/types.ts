@@ -1,4 +1,6 @@
 export type PaymentProvider = "BEPUSDT" | "EPAY" | "ALIPAY" | "STRIPE";
+export type EpayChannel = "alipay" | "wxpay" | "qqpay" | "usdt";
+export type EpayDevice = "all" | "pc" | "mobile" | "wechat";
 
 export interface PaymentMethodItem {
   provider: PaymentProvider;
@@ -6,6 +8,12 @@ export interface PaymentMethodItem {
   enabled: boolean;
   baseUrl?: string;
   paymentMode?: "gateway" | "wallet";
+  epayInterfaces?: Array<{
+    id: string;
+    label: string;
+    channel: EpayChannel;
+    configName: string;
+  }>;
 }
 
 export interface PaymentConfigValue {
@@ -28,6 +36,8 @@ export interface PaymentConfigValue {
   key?: string;
   merchantPrivateKey?: string;
   platformPublicKey?: string;
+  epayProfiles?: EpayProfile[];
+  epayInterfaces?: EpayInterface[];
   notifyUrl?: string;
   returnUrl?: string;
   alipayAppId?: string;
@@ -44,4 +54,31 @@ export interface CryptoWalletAddress {
   network: string;
   currency: "USDT" | "USDC" | string;
   address: string;
+}
+
+export interface EpayProfile {
+  id: string;
+  name: string;
+  baseUrl: string;
+  pid: string;
+  key?: string;
+  merchantPrivateKey?: string;
+  platformPublicKey?: string;
+  epayApiVersion?: "v1" | "v2";
+  epayMapi?: boolean;
+  epayOrderCheck?: boolean;
+  epayOrderTimeout?: number;
+  epayOrderTitle?: string;
+  epayV2Method?: "jump" | "web";
+  epayV2Device?: "pc" | "mobile";
+}
+
+export interface EpayInterface {
+  id: string;
+  name: string;
+  channel: EpayChannel;
+  configId: string;
+  enabled: boolean;
+  sort: number;
+  device?: EpayDevice;
 }
