@@ -11,6 +11,16 @@ function normalizePayload(input: Record<string, unknown>) {
 }
 
 export function registerEpayRoutes(app: Hono) {
+  app.get("/api/payments/epay/render", async (c) => {
+    const encoded = new URL(c.req.url).searchParams.get("html") || "";
+    try {
+      const html = decodeURIComponent(escape(atob(encoded)));
+      return c.html(html);
+    } catch {
+      return c.text("支付页面参数无效", 400);
+    }
+  });
+
   app.on(["GET", "POST"], "/api/payments/epay/notify", async (c) => {
     let payload: Record<string, string> = {};
     try {

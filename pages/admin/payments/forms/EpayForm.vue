@@ -44,8 +44,36 @@
     </label>
   </div>
 
+  <div class="grid gap-4 md:grid-cols-2">
+    <label class="flex items-center justify-between gap-3 rounded-2xl border border-base-300 p-4">
+      <span>
+        <span class="block text-sm font-medium">MAPI</span>
+        <span class="text-xs text-base-content/60">支持时建议启用，可直接获取支付链接并校验返回。</span>
+      </span>
+      <input v-model="modelValue.epayMapi" type="checkbox" class="toggle toggle-primary" />
+    </label>
+    <label class="flex items-center justify-between gap-3 rounded-2xl border border-base-300 p-4">
+      <span>
+        <span class="block text-sm font-medium">回调远程二次验证</span>
+        <span class="text-xs text-base-content/60">回调时主动查单，增强安全性。</span>
+      </span>
+      <input v-model="modelValue.epayOrderCheck" type="checkbox" class="toggle toggle-primary" />
+    </label>
+  </div>
+
+  <div class="grid gap-4 md:grid-cols-2">
+    <label class="flex flex-col gap-1.5">
+      <span class="label-text font-medium">自定义订单超时</span>
+      <input v-model.number="modelValue.epayOrderTimeout" type="number" min="300" class="input input-bordered w-full" />
+    </label>
+    <label class="flex flex-col gap-1.5">
+      <span class="label-text font-medium">自定义订单标题</span>
+      <input v-model="modelValue.epayOrderTitle" class="input input-bordered w-full" placeholder="商品订单号:${trade_no}" />
+    </label>
+  </div>
+
   <p class="text-xs text-base-content/60">
-    V1 使用 MD5 Key；V2 使用 SHA256WithRSA，需在易支付商户后台生成商户 RSA 密钥并复制平台公钥。`返回地址` 支持 `{orderNo}`、`{token}` 占位符。
+    V1 使用 MD5 Key；V2 使用 SHA256WithRSA，需在易支付商户后台生成商户 RSA 密钥并复制平台公钥。订单标题支持 `${trade_no}`、`{orderNo}`、`{productName}`。
   </p>
 </template>
 

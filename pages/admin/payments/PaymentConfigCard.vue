@@ -106,6 +106,10 @@ const extraFields = reactive(
             pid: props.initialValue?.pid ?? "",
             key: props.initialValue?.key ?? "",
             epayApiVersion: props.initialValue?.epayApiVersion ?? "v1",
+            epayMapi: props.initialValue?.epayMapi ?? false,
+            epayOrderCheck: props.initialValue?.epayOrderCheck ?? false,
+            epayOrderTimeout: props.initialValue?.epayOrderTimeout ?? 300,
+            epayOrderTitle: props.initialValue?.epayOrderTitle ?? "商品订单号:${trade_no}",
             epayV2Method: props.initialValue?.epayV2Method ?? "jump",
             epayV2Device: props.initialValue?.epayV2Device ?? "pc",
             merchantPrivateKey: props.initialValue?.merchantPrivateKey ?? "",
@@ -146,6 +150,10 @@ async function handleSave() {
       (extraFields as any).pid = result.pid ?? "";
       (extraFields as any).key = result.key ?? "";
       (extraFields as any).epayApiVersion = result.epayApiVersion ?? "v1";
+      (extraFields as any).epayMapi = result.epayMapi ?? false;
+      (extraFields as any).epayOrderCheck = result.epayOrderCheck ?? false;
+      (extraFields as any).epayOrderTimeout = result.epayOrderTimeout ?? 300;
+      (extraFields as any).epayOrderTitle = result.epayOrderTitle ?? "商品订单号:${trade_no}";
       (extraFields as any).epayV2Method = result.epayV2Method ?? "jump";
       (extraFields as any).epayV2Device = result.epayV2Device ?? "pc";
       (extraFields as any).merchantPrivateKey = result.merchantPrivateKey ?? "";

@@ -174,6 +174,10 @@ async function handleCreateOrder() {
     });
 
     if (result.payUrl) {
+      if (result.method === "POST" && result.formPayload) {
+        submitPaymentForm(result.payUrl, result.formPayload);
+        return;
+      }
       window.location.href = result.payUrl;
       return;
     }
@@ -184,6 +188,22 @@ async function handleCreateOrder() {
   } finally {
     submitting.value = false;
   }
+}
+
+function submitPaymentForm(action: string, payload: Record<string, string | number>) {
+  const formElement = document.createElement("form");
+  formElement.method = "POST";
+  formElement.action = action;
+  formElement.style.display = "none";
+  Object.entries(payload).forEach(([name, value]) => {
+    const inputElement = document.createElement("input");
+    inputElement.type = "hidden";
+    inputElement.name = name;
+    inputElement.value = String(value);
+    formElement.appendChild(inputElement);
+  });
+  document.body.appendChild(formElement);
+  formElement.submit();
 }
 
 function formatDescriptionHtml(value: string) {

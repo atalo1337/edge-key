@@ -7,6 +7,10 @@ export function validatePaymentConfigInput(input: {
   isEnabled?: boolean;
   paymentMode?: "gateway" | "wallet";
   epayApiVersion?: "v1" | "v2";
+  epayMapi?: boolean;
+  epayOrderCheck?: boolean;
+  epayOrderTimeout?: number;
+  epayOrderTitle?: string;
   walletAddresses?: { address?: string }[];
   appSecret?: string;
   pid?: string;

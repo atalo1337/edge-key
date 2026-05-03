@@ -12,6 +12,9 @@ export interface CreatePaymentResult {
   payUrl: string;
   paymentOrderNo?: string;
   raw?: unknown;
+  method?: "GET" | "POST";
+  formPayload?: Record<string, string | number>;
+  timeoutSeconds?: number;
 }
 
 export interface VerifyNotifyResult {

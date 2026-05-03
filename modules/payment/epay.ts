@@ -7,6 +7,10 @@ interface EpayConfig {
   pid?: string;
   key?: string;
   epayApiVersion?: "v1" | "v2";
+  epayMapi?: boolean;
+  epayOrderCheck?: boolean;
+  epayOrderTimeout?: number;
+  epayOrderTitle?: string;
   epayV2Method?: "jump" | "web";
   epayV2Device?: "pc" | "mobile";
   merchantPrivateKey?: string;
@@ -60,6 +64,19 @@ function isEpayV2(config: EpayConfig) {
   return config.epayApiVersion === "v2";
 }
 
+function isMapi(config: EpayConfig) {
+  return Boolean(config.epayMapi);
+}
+
+function getOrderTitle(config: EpayConfig, input: Parameters<PaymentProviderAdapter["createPayment"]>[0]) {
+  const template = config.epayOrderTitle?.trim() || "商品订单号:${trade_no}";
+  return template.replace(/\$\{trade_no\}/g, input.orderNo).replace(/\{orderNo\}/g, input.orderNo).replace(/\{productName\}/g, input.productName);
+}
+
+function getTimeoutSeconds(config: EpayConfig) {
+  return Math.max(300, Number(config.epayOrderTimeout || 300));
+}
+
 function pickV2PayUrl(baseUrl: string, result: Record<string, unknown>) {
   const payType = String(result.pay_type ?? "");
   const payInfo = String(result.pay_info ?? "");
@@ -68,7 +85,7 @@ function pickV2PayUrl(baseUrl: string, result: Record<string, unknown>) {
   }
   if (payType === "html") {
     const encoded = btoa(unescape(encodeURIComponent(payInfo)));
-    return `data:text/html;charset=utf-8;base64,${encoded}`;
+    return `/api/payments/epay/render?html=${encodeURIComponent(encoded)}`;
   }
   return payInfo.startsWith("http") ? payInfo : `${normalizeBaseUrl(baseUrl)}/`;
 }
@@ -86,9 +103,10 @@ async function createEpayV2Payment(config: EpayConfig, input: Parameters<Payment
     out_trade_no: input.orderNo,
     notify_url: input.notifyUrl,
     return_url: input.returnUrl,
-    name: input.productName,
+    name: getOrderTitle(config, input),
     money: (input.amount / 100).toFixed(2),
     clientip: input.clientIp || "127.0.0.1",
+    sitename: input.orderNo,
     timestamp: String(Math.floor(Date.now() / 1000)),
   };
   if ((config.epayV2Method || "jump") === "web") {
@@ -100,6 +118,17 @@ async function createEpayV2Payment(config: EpayConfig, input: Parameters<Payment
     sign: signEpayV2(payload, config.merchantPrivateKey),
     sign_type: "RSA",
   };
+
+  if (!isMapi(config)) {
+    return {
+      payUrl: `${normalizeBaseUrl(config.baseUrl)}/api/pay/submit`,
+      paymentOrderNo: input.orderNo,
+      raw: signedPayload,
+      method: "POST" as const,
+      formPayload: signedPayload,
+      timeoutSeconds: getTimeoutSeconds(config),
+    };
+  }
 
   const response = await fetch(`${normalizeBaseUrl(config.baseUrl)}/api/pay/create`, {
     method: "POST",
@@ -121,7 +150,54 @@ async function createEpayV2Payment(config: EpayConfig, input: Parameters<Payment
     payUrl: pickV2PayUrl(config.baseUrl, result),
     paymentOrderNo: String(result.trade_no || input.orderNo),
     raw: result,
+    timeoutSeconds: getTimeoutSeconds(config),
   };
+}
+
+async function queryEpayV2(config: EpayConfig, payload: Record<string, string>) {
+  if (!config.baseUrl || !config.pid || !config.merchantPrivateKey || !config.platformPublicKey) return false;
+  const queryPayload: Record<string, string | number> = {
+    pid: config.pid,
+    trade_no: payload.trade_no || "",
+    out_trade_no: payload.out_trade_no || "",
+    timestamp: String(Math.floor(Date.now() / 1000)),
+  };
+  queryPayload.sign = signEpayV2(queryPayload, config.merchantPrivateKey);
+  queryPayload.sign_type = "RSA";
+
+  try {
+    const response = await fetch(`${normalizeBaseUrl(config.baseUrl)}/api/pay/query`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+        accept: "application/json",
+      },
+      body: new URLSearchParams(Object.entries(queryPayload).map(([key, value]) => [key, String(value)])).toString(),
+    });
+    const result = await response.json().catch(() => ({})) as Record<string, unknown>;
+    const normalized = Object.fromEntries(Object.entries(result).map(([key, value]) => [key, String(value)]));
+    return response.ok && Number(result.code) === 0 && Number(result.status) === 1 && verifyEpayV2(normalized, config.platformPublicKey);
+  } catch {
+    return false;
+  }
+}
+
+async function queryEpayV1(config: EpayConfig, payload: Record<string, string>) {
+  if (!config.baseUrl || !config.pid || !config.key) return false;
+  try {
+    const query = new URLSearchParams({
+      act: "order",
+      pid: config.pid,
+      key: config.key,
+      trade_no: payload.trade_no || "",
+      out_trade_no: payload.out_trade_no || "",
+    });
+    const response = await fetch(`${normalizeBaseUrl(config.baseUrl)}/api.php?${query.toString()}`, { headers: { accept: "application/json" } });
+    const result = await response.json().catch(() => ({})) as Record<string, unknown>;
+    return response.ok && Number(result.code) === 1 && Number(result.status) === 1;
+  } catch {
+    return false;
+  }
 }
 
 export function createEpayAdapter(config: EpayConfig): PaymentProviderAdapter {
@@ -141,21 +217,46 @@ export function createEpayAdapter(config: EpayConfig): PaymentProviderAdapter {
         out_trade_no: input.orderNo,
         notify_url: input.notifyUrl,
         return_url: input.returnUrl,
-        name: input.productName,
+        name: getOrderTitle(config, input),
         money: (input.amount / 100).toFixed(2),
+        sitename: input.orderNo,
       };
 
       const sign = signEpay(payload, config.key);
-      const payUrl = `${normalizeBaseUrl(config.baseUrl)}/submit.php?${new URLSearchParams({
+      const signedPayload = {
         ...payload,
         sign,
         sign_type: "MD5",
-      }).toString()}`;
+      };
+
+      if (isMapi(config)) {
+        const response = await fetch(`${normalizeBaseUrl(config.baseUrl)}/mapi.php`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+            accept: "application/json",
+          },
+          body: new URLSearchParams(Object.entries(signedPayload).map(([key, value]) => [key, String(value)])).toString(),
+        });
+        const result = await response.json().catch(() => ({})) as Record<string, unknown>;
+        if (!response.ok || Number(result.code) !== 1) {
+          throw externalServiceError(String(result.msg || "易支付 MAPI 下单失败"), "EPAY_MAPI_CREATE_FAILED", { details: result });
+        }
+        return {
+          payUrl: String(result.payurl || result.qrcode || normalizeBaseUrl(config.baseUrl)),
+          paymentOrderNo: input.orderNo,
+          raw: result,
+          timeoutSeconds: getTimeoutSeconds(config),
+        };
+      }
 
       return {
-        payUrl,
+        payUrl: `${normalizeBaseUrl(config.baseUrl)}/submit.php`,
         paymentOrderNo: input.orderNo,
-        raw: payload,
+        raw: signedPayload,
+        method: "POST",
+        formPayload: signedPayload,
+        timeoutSeconds: getTimeoutSeconds(config),
       };
     },
 
@@ -169,17 +270,20 @@ export function createEpayAdapter(config: EpayConfig): PaymentProviderAdapter {
           };
         }
         const isPidMatched = payload.pid === config.pid;
-        const isSignatureMatched = verifyEpayV2(payload, config.platformPublicKey);
+        const timestamp = Number(payload.timestamp || 0);
+        const isTimestampValid = Number.isFinite(timestamp) && Math.abs(Math.floor(Date.now() / 1000) - timestamp) <= 300;
+        const isSignatureMatched = isTimestampValid && verifyEpayV2(payload, config.platformPublicKey);
         const tradeStatus = payload.trade_status || payload.status || "";
+        const isRemoteChecked = config.epayOrderCheck ? await queryEpayV2(config, payload) : true;
 
         return {
-          isValid: isPidMatched && isSignatureMatched,
+          isValid: isPidMatched && isSignatureMatched && isRemoteChecked,
           orderNo: payload.out_trade_no,
           paymentOrderNo: payload.trade_no,
           amount: payload.money ? Math.round(Number(payload.money) * 100) : undefined,
           status: tradeStatus === "TRADE_SUCCESS" || tradeStatus === "1" ? "PAID" : tradeStatus ? "FAILED" : "PENDING",
           raw: payload,
-          message: !isPidMatched ? "PID 无效" : isSignatureMatched ? "V2 RSA 验签通过" : "V2 RSA 签名无效",
+          message: !isPidMatched ? "PID 无效" : !isTimestampValid ? "V2 回调时间戳无效" : !isSignatureMatched ? "V2 RSA 签名无效" : isRemoteChecked ? "V2 RSA 验签通过" : "远程订单二次验证失败",
         };
       }
 
@@ -199,7 +303,8 @@ export function createEpayAdapter(config: EpayConfig): PaymentProviderAdapter {
       const tradeStatus = payload.trade_status || payload.status || "";
       const isPidMatched = payload.pid === config.pid;
       const isSignatureMatched = signature === expected;
-      const isValid = isPidMatched && isSignatureMatched;
+      const isRemoteChecked = config.epayOrderCheck ? await queryEpayV1(config, payload) : true;
+      const isValid = isPidMatched && isSignatureMatched && isRemoteChecked;
 
       return {
         isValid,
@@ -208,7 +313,7 @@ export function createEpayAdapter(config: EpayConfig): PaymentProviderAdapter {
         amount: payload.money ? Math.round(Number(payload.money) * 100) : undefined,
         status: tradeStatus === "TRADE_SUCCESS" || tradeStatus === "success" ? "PAID" : tradeStatus ? "FAILED" : "PENDING",
         raw: payload,
-        message: !isPidMatched ? "PID 无效" : isSignatureMatched ? "验签通过" : "签名无效",
+        message: !isPidMatched ? "PID 无效" : !isSignatureMatched ? "签名无效" : isRemoteChecked ? "验签通过" : "远程订单二次验证失败",
       };
     },
   };

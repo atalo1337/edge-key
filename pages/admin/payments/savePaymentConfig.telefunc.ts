@@ -9,6 +9,10 @@ export async function onSavePaymentConfig(input: {
   baseUrl: string;
   paymentMode?: "gateway" | "wallet";
   epayApiVersion?: "v1" | "v2";
+  epayMapi?: boolean;
+  epayOrderCheck?: boolean;
+  epayOrderTimeout?: number;
+  epayOrderTitle?: string;
   epayV2Method?: "jump" | "web";
   epayV2Device?: "pc" | "mobile";
   walletAddresses?: CryptoWalletAddress[];
