@@ -1,6 +1,6 @@
 import { getContext } from "telefunc";
 import type { PrismaClient } from "../../generated/prisma/client";
-import { badRequestError, conflictError, notFoundError } from "../../lib/app-error";
+import { badRequestError, conflictError, externalServiceError, notFoundError } from "../../lib/app-error";
 import { logger } from "../../lib/logger";
 import { validatePaymentConfigInput } from "../../lib/validators/payment";
 import { getAdminContext, logAdminOperation } from "../auth/service";
@@ -203,6 +203,158 @@ function resolveCallbackUrl(baseOrigin: string, configuredValue: string | undefi
   return `${baseOrigin}${normalizedPath}`;
 }
 
+const erc20TransferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const supportedErc20Contracts: Record<string, string> = {
+  USDT: "0xdac17f958d2ee523a2206206994597c13d831ec7",
+  USDC: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+};
+
+type VerifiedCryptoTransfer = {
+  txHash: string;
+  network: "ERC20" | "TRC20";
+  currency: string;
+  amount: number;
+  toAddress: string;
+  contractAddress?: string;
+  raw: unknown;
+};
+
+function normalizeCryptoNetwork(value: string) {
+  const network = value.trim().toUpperCase();
+  if (network.includes("TRC20") || network.includes("TRON")) return "TRC20" as const;
+  if (network.includes("ERC20") || network.includes("ETH")) return "ERC20" as const;
+  return null;
+}
+
+function normalizeCurrency(value: string) {
+  return value.trim().toUpperCase();
+}
+
+function normalizeAddress(value: string) {
+  return value.trim().toLowerCase();
+}
+
+function parseTokenAmountToCents(rawAmount: unknown, decimalsValue: unknown) {
+  const rawText = String(rawAmount ?? "").trim();
+  if (!/^\d+$/.test(rawText)) return null;
+
+  const decimals = Number(decimalsValue ?? 6);
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) return null;
+
+  const amount = BigInt(rawText);
+  const divisor = 10n ** BigInt(decimals);
+  return Number((amount * 100n) / divisor);
+}
+
+function extractErc20AddressFromTopic(topic?: string) {
+  if (!topic || topic.length < 66) return "";
+  return `0x${topic.slice(-40)}`.toLowerCase();
+}
+
+async function verifyTrc20Transfer(txHash: string, wallet: CryptoWalletAddress): Promise<VerifiedCryptoTransfer | null> {
+  const response = await fetch(`https://apilist.tronscanapi.com/api/transaction-info?hash=${encodeURIComponent(txHash)}`, {
+    headers: { accept: "application/json" },
+  });
+  if (!response.ok) {
+    throw externalServiceError("TRC20 链上查询失败，请稍后重试", "TRONSCAN_QUERY_FAILED");
+  }
+
+  const data = await response.json() as any;
+  const contractResult = String(data.contractRet ?? data.contract_ret ?? "").toUpperCase();
+  const success = data.confirmed === true && (!contractResult || contractResult === "SUCCESS");
+  if (!success) return null;
+
+  const transfers = Array.isArray(data.trc20TransferInfo)
+    ? data.trc20TransferInfo
+    : data.tokenTransferInfo
+      ? [data.tokenTransferInfo]
+      : [];
+  const expectedCurrency = normalizeCurrency(wallet.currency);
+  const expectedAddress = normalizeAddress(wallet.address);
+
+  for (const transfer of transfers) {
+    const symbol = normalizeCurrency(transfer.symbol ?? transfer.tokenAbbr ?? transfer.tokenInfo?.tokenAbbr ?? transfer.tokenInfo?.tokenName ?? "");
+    const toAddress = String(transfer.to_address ?? transfer.toAddress ?? "").trim();
+    if (symbol !== expectedCurrency || normalizeAddress(toAddress) !== expectedAddress) continue;
+
+    const amount = parseTokenAmountToCents(
+      transfer.amount_str ?? transfer.quant ?? transfer.amount ?? transfer.value,
+      transfer.decimals ?? transfer.tokenDecimal ?? transfer.tokenInfo?.tokenDecimal ?? 6,
+    );
+    if (amount === null) continue;
+
+    return {
+      txHash,
+      network: "TRC20",
+      currency: expectedCurrency,
+      amount,
+      toAddress,
+      contractAddress: transfer.contract_address ?? transfer.contractAddress,
+      raw: data,
+    };
+  }
+
+  return null;
+}
+
+async function verifyErc20Transfer(txHash: string, wallet: CryptoWalletAddress): Promise<VerifiedCryptoTransfer | null> {
+  const response = await fetch("https://eth.llamarpc.com", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_getTransactionReceipt",
+      params: [txHash],
+    }),
+  });
+  if (!response.ok) {
+    throw externalServiceError("ERC20 链上查询失败，请稍后重试", "ETH_RPC_QUERY_FAILED");
+  }
+
+  const payload = await response.json() as any;
+  const receipt = payload.result;
+  if (!receipt || receipt.status !== "0x1") return null;
+
+  const expectedCurrency = normalizeCurrency(wallet.currency);
+  const expectedContract = supportedErc20Contracts[expectedCurrency];
+  if (!expectedContract) {
+    throw badRequestError("ERC20 当前仅支持 USDT/USDC", "UNSUPPORTED_ERC20_CURRENCY");
+  }
+
+  const expectedAddress = normalizeAddress(wallet.address);
+  const logs = Array.isArray(receipt.logs) ? receipt.logs : [];
+  for (const log of logs) {
+    const topics = Array.isArray(log.topics) ? log.topics : [];
+    if (normalizeAddress(topics[0] ?? "") !== erc20TransferTopic) continue;
+    if (normalizeAddress(log.address ?? "") !== expectedContract) continue;
+    if (extractErc20AddressFromTopic(topics[2]) !== expectedAddress) continue;
+
+    const rawAmount = String(log.data ?? "0x0");
+    const amount = parseTokenAmountToCents(BigInt(rawAmount).toString(), 6);
+    if (amount === null) continue;
+
+    return {
+      txHash,
+      network: "ERC20",
+      currency: expectedCurrency,
+      amount,
+      toAddress: wallet.address,
+      contractAddress: expectedContract,
+      raw: receipt,
+    };
+  }
+
+  return null;
+}
+
+async function verifyCryptoTransfer(txHash: string, wallet: CryptoWalletAddress) {
+  const network = normalizeCryptoNetwork(wallet.network);
+  if (network === "TRC20") return verifyTrc20Transfer(txHash, wallet);
+  if (network === "ERC20") return verifyErc20Transfer(txHash, wallet);
+  throw badRequestError("钱包网络仅支持 ERC20/TRC20", "UNSUPPORTED_CRYPTO_NETWORK");
+}
+
 export async function createPaymentForOrder(orderNo: string, prisma?: PrismaClient) {
   const client = prisma ?? getPaymentContext().prisma;
   const order = await client.order.findUnique({ where: { orderNo } });
@@ -396,6 +548,149 @@ export async function queryAlipayPayment(orderNo: string, prisma?: PrismaClient)
   }
 
   return { alreadyPaid: false, isPaid: result.isPaid };
+}
+
+export async function verifyCryptoWalletPaymentForOrder(
+  input: { orderId: number; queryToken: string; txHash: string; walletId?: string },
+  prisma?: PrismaClient,
+) {
+  const client = prisma ?? getPaymentContext().prisma;
+  const orderId = Number(input.orderId);
+  const queryToken = String(input.queryToken ?? "").trim();
+  const txHash = String(input.txHash ?? "").trim();
+
+  if (!Number.isInteger(orderId) || orderId <= 0) {
+    throw badRequestError("订单参数无效", "ORDER_ID_INVALID");
+  }
+  if (!queryToken) {
+    throw badRequestError("订单查询凭证无效", "ORDER_TOKEN_INVALID");
+  }
+  if (!txHash || txHash.length < 16 || txHash.length > 128) {
+    throw badRequestError("请输入有效的交易哈希 / TxID", "CRYPTO_TX_HASH_INVALID");
+  }
+
+  const order = await client.order.findUnique({ where: { id: orderId } });
+  if (!order) throw notFoundError("订单不存在", "ORDER_NOT_FOUND");
+  if (order.queryToken !== queryToken) {
+    throw notFoundError("订单不存在，或查询凭证无效", "ORDER_NOT_FOUND");
+  }
+  if (order.paymentStatus === "PAID") return { alreadyPaid: true, isPaid: true };
+  if (order.paymentProvider !== "BEPUSDT") {
+    throw badRequestError("当前订单不是 USDT/USDC 钱包支付", "CRYPTO_PAYMENT_NOT_AVAILABLE");
+  }
+
+  const duplicate = await client.order.findFirst({
+    where: {
+      paymentOrderNo: txHash,
+      NOT: { id: order.id },
+    },
+  });
+  if (duplicate) {
+    throw conflictError("该交易哈希已被其他订单使用", "CRYPTO_TX_ALREADY_USED");
+  }
+
+  const configs = await getPaymentConfigs(client);
+  const config = configs.BEPUSDT;
+  if (!config.isEnabled || config.paymentMode !== "wallet") {
+    throw conflictError("USDT/USDC 钱包支付当前未启用", "CRYPTO_WALLET_PAYMENT_DISABLED");
+  }
+
+  const wallets = normalizeWalletAddresses(config.walletAddresses);
+  const candidates = input.walletId
+    ? wallets.filter((wallet) => wallet.id === input.walletId)
+    : wallets;
+  if (!candidates.length) {
+    throw badRequestError("未找到可验证的钱包地址", "CRYPTO_WALLET_NOT_FOUND");
+  }
+
+  let verified: VerifiedCryptoTransfer | null = null;
+  for (const wallet of candidates) {
+    verified = await verifyCryptoTransfer(txHash, wallet);
+    if (verified) break;
+  }
+
+  if (!verified) {
+    await createPaymentLogRecord(client, {
+      orderId: order.id,
+      provider: "BEPUSDT",
+      orderNo: order.orderNo,
+      paymentOrderNo: txHash,
+      eventType: "CRYPTO_TX_VERIFY",
+      rawPayload: JSON.stringify({ txHash, walletId: input.walletId ?? null }),
+      verifyStatus: "FAILED",
+      message: "未匹配到该订单的钱包入账",
+    });
+    throw badRequestError("未匹配到该订单的钱包入账，请确认 TxID、网络、币种和收款地址", "CRYPTO_TX_NOT_MATCHED");
+  }
+
+  if (verified.amount < order.amount) {
+    await createPaymentLogRecord(client, {
+      orderId: order.id,
+      provider: "BEPUSDT",
+      orderNo: order.orderNo,
+      paymentOrderNo: txHash,
+      eventType: "CRYPTO_TX_AMOUNT_MISMATCH",
+      rawPayload: JSON.stringify({
+        expectedAmount: order.amount,
+        actualAmount: verified.amount,
+        transfer: verified,
+      }),
+      verifyStatus: "FAILED",
+      message: `链上到账金额不足：expected=${order.amount}, actual=${verified.amount}`,
+    });
+    throw badRequestError("链上到账金额不足，请按订单金额完成转账", "CRYPTO_TX_AMOUNT_MISMATCH");
+  }
+
+  const updated = await updateOrderPayment(client, order.orderNo, {
+    paymentOrderNo: txHash,
+    status: "PAID",
+    paymentStatus: "PAID",
+    paidAt: new Date(),
+  });
+
+  if (!updated) return { alreadyPaid: true, isPaid: true };
+
+  await createPaymentLogRecord(client, {
+    orderId: order.id,
+    provider: "BEPUSDT",
+    orderNo: order.orderNo,
+    paymentOrderNo: txHash,
+    eventType: "CRYPTO_TX_VERIFIED",
+    rawPayload: JSON.stringify(verified),
+    verifyStatus: "VERIFIED",
+    message: `${verified.network} ${verified.currency} 入账验证成功`,
+  });
+
+  if (order.contactType === "EMAIL" && order.contactValue) {
+    try {
+      await notifyOrderPaid({
+        prisma: client,
+        orderId: order.id,
+        orderNo: order.orderNo,
+        queryToken: order.queryToken,
+        productName: order.productNameSnapshot,
+        amount: order.amount,
+        toEmail: order.contactValue,
+      });
+    } catch (error) {
+      logger.error(error instanceof Error ? error : String(error), { event: "email.order_paid.failed", provider: "BEPUSDT", orderNo: order.orderNo });
+    }
+  }
+
+  try {
+    await deliverOrder(client, order.orderNo);
+  } catch (error) {
+    writePaymentNotifyDiagnostic({ provider: "BEPUSDT", source: "crypto_tx_verify", reason: "发货失败", orderNo: order.orderNo, error });
+  }
+
+  return {
+    alreadyPaid: false,
+    isPaid: true,
+    txHash,
+    amount: verified.amount,
+    currency: verified.currency,
+    network: verified.network,
+  };
 }
 
 export async function handlePaymentNotify(

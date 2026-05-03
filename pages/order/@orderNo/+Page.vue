@@ -53,6 +53,19 @@
               <AppButton size="sm" variant="outline" :loading="paying" @click="handleContinuePay">刷新支付页</AppButton>
               <span v-if="copyMessage" class="self-center text-sm text-success">{{ copyMessage }}</span>
             </div>
+            <div class="rounded-[22px] bg-white p-4">
+              <label class="text-sm font-semibold text-[#1d1d1f]">交易哈希 / TxID</label>
+              <input
+                v-model.trim="txHash"
+                class="input input-bordered mt-2 w-full bg-white font-mono text-sm text-[#1d1d1f] placeholder:text-[#86868b]"
+                placeholder="请输入 ERC20/TRC20 链上交易哈希"
+              />
+              <div class="mt-3 flex flex-wrap items-center gap-3">
+                <AppButton size="sm" variant="primary" :loading="verifyingTx" :disabled="!txHash || !selectedWallet" @click="handleVerifyCryptoPayment">验证入账并完成支付</AppButton>
+                <span class="text-xs text-[#6e6e73]">仅验证转入上方钱包地址的 USDT/USDC。</span>
+              </div>
+              <p v-if="verifyMessage" class="mt-2 text-sm text-success">{{ verifyMessage }}</p>
+            </div>
             <p v-if="paymentError" class="text-sm text-error">{{ paymentError }}</p>
           </div>
 
@@ -86,6 +99,7 @@ import { getDeliveryStatusLabel, getDeliveryStatusType, getOrderStatusLabel, get
 import StatusTag from "../../../components/StatusTag.vue";
 import { onCreatePayment } from "./createPayment.telefunc";
 import { onQueryAlipayPayment } from "./queryAlipayPayment.telefunc";
+import { onVerifyCryptoPayment } from "./verifyCryptoPayment.telefunc";
 import type { Data } from "./+data";
 
 const { order } = useData<Data>();
@@ -93,6 +107,9 @@ const paying = ref(false);
 const paymentError = ref("");
 const selectedWalletId = ref(order?.cryptoWalletAddresses?.[0]?.id ?? "");
 const copyMessage = ref("");
+const txHash = ref("");
+const verifyingTx = ref(false);
+const verifyMessage = ref("");
 const isWalletPayment = computed(() => order?.paymentProvider === "BEPUSDT" && order.paymentMode === "wallet" && Boolean(order.cryptoWalletAddresses?.length));
 const selectedWallet = computed(() => order?.cryptoWalletAddresses?.find((item) => item.id === selectedWalletId.value) ?? null);
 
@@ -133,5 +150,32 @@ async function copyWalletAddress() {
   window.setTimeout(() => {
     copyMessage.value = "";
   }, 1800);
+}
+
+async function handleVerifyCryptoPayment() {
+  if (!order || !selectedWallet.value) return;
+
+  verifyingTx.value = true;
+  paymentError.value = "";
+  verifyMessage.value = "";
+
+  try {
+    const result = await onVerifyCryptoPayment({
+      orderId: order.id,
+      queryToken: order.queryToken,
+      txHash: txHash.value,
+      walletId: selectedWallet.value.id,
+    });
+    if (result.isPaid || result.alreadyPaid) {
+      verifyMessage.value = "入账验证成功，正在刷新订单。";
+      window.setTimeout(() => window.location.reload(), 600);
+      return;
+    }
+    paymentError.value = "暂未确认入账，请稍后再试。";
+  } catch (error) {
+    paymentError.value = normalizeTelefuncError(error, "验证入账失败");
+  } finally {
+    verifyingTx.value = false;
+  }
 }
 </script>
