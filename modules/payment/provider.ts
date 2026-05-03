@@ -5,6 +5,7 @@ export interface CreatePaymentInput {
   notifyUrl: string;
   returnUrl: string;
   paymentChannel?: string;
+  clientIp?: string;
 }
 
 export interface CreatePaymentResult {

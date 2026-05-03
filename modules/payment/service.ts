@@ -1,4 +1,5 @@
 import { getContext } from "telefunc";
+import { getRequestContext } from "../../lib/request-context";
 import type { PrismaClient } from "../../generated/prisma/client";
 import { badRequestError, conflictError, externalServiceError, notFoundError } from "../../lib/app-error";
 import { logger } from "../../lib/logger";
@@ -35,6 +36,11 @@ const defaultPaymentConfigs: Record<PaymentProvider, PaymentConfigValue> = {
     baseUrl: "",
     pid: "",
     key: "",
+    epayApiVersion: "v1",
+    epayV2Method: "jump",
+    epayV2Device: "pc",
+    merchantPrivateKey: "",
+    platformPublicKey: "",
     notifyUrl: "/api/payments/epay/notify",
     returnUrl: "/order/{orderNo}?token={token}",
   },
@@ -148,6 +154,11 @@ export async function savePaymentConfig(input: PaymentConfigValue) {
     appSecret: input.appSecret?.trim() || "",
     pid: input.pid?.trim() || "",
     key: input.key?.trim() || "",
+    epayApiVersion: input.epayApiVersion === "v2" ? "v2" : "v1",
+    epayV2Method: input.epayV2Method === "web" ? "web" : "jump",
+    epayV2Device: input.epayV2Device === "mobile" ? "mobile" : "pc",
+    merchantPrivateKey: input.merchantPrivateKey?.trim() || "",
+    platformPublicKey: input.platformPublicKey?.trim() || "",
     notifyUrl: input.notifyUrl?.trim() || "",
     returnUrl: input.returnUrl?.trim() || "",
     alipayAppId: input.alipayAppId?.trim() || "",
@@ -459,6 +470,7 @@ export async function createPaymentForOrder(orderNo: string, prisma?: PrismaClie
     notifyUrl,
     returnUrl,
     paymentChannel: order.paymentChannel ?? undefined,
+    clientIp: getRequestContext()?.clientIp || "127.0.0.1",
   });
 
   if (result.paymentOrderNo) {

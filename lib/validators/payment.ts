@@ -6,10 +6,13 @@ export function validatePaymentConfigInput(input: {
   provider: string;
   isEnabled?: boolean;
   paymentMode?: "gateway" | "wallet";
+  epayApiVersion?: "v1" | "v2";
   walletAddresses?: { address?: string }[];
   appSecret?: string;
   pid?: string;
   key?: string;
+  merchantPrivateKey?: string;
+  platformPublicKey?: string;
 }) {
   const name = input.name?.trim() || "";
   if (!name) {
@@ -34,7 +37,14 @@ export function validatePaymentConfigInput(input: {
     if (!input.pid?.trim()) {
       throw badRequestError("易支付必须填写 PID", "EPAY_PID_REQUIRED");
     }
-    if (!input.key?.trim()) {
+    if (input.epayApiVersion === "v2") {
+      if (!input.merchantPrivateKey?.trim()) {
+        throw badRequestError("易支付 V2 必须填写商户私钥", "EPAY_V2_PRIVATE_KEY_REQUIRED");
+      }
+      if (!input.platformPublicKey?.trim()) {
+        throw badRequestError("易支付 V2 必须填写平台公钥", "EPAY_V2_PUBLIC_KEY_REQUIRED");
+      }
+    } else if (!input.key?.trim()) {
       throw badRequestError("易支付必须填写 Key", "EPAY_KEY_REQUIRED");
     }
   }

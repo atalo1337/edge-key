@@ -25,6 +25,11 @@ function pickEpayReturnPayload(searchParams?: Record<string, string | undefined>
     "money",
     "trade_status",
     "param",
+    "api_trade_no",
+    "addtime",
+    "endtime",
+    "buyer",
+    "timestamp",
     "sign",
     "sign_type",
   ]);

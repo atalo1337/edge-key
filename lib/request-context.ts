@@ -4,6 +4,7 @@ export type RequestContext = {
   requestId: string;
   method?: string;
   path?: string;
+  clientIp?: string;
   cfRay?: string;
 };
 
@@ -23,6 +24,7 @@ export function createRequestContext(request: Request): RequestContext {
     requestId: request.headers.get("x-request-id") || crypto.randomUUID(),
     method: request.method,
     path: url.pathname,
+    clientIp: request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined,
     cfRay: request.headers.get("cf-ray") || undefined,
   };
 }

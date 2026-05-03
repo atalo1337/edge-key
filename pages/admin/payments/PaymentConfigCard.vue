@@ -102,7 +102,15 @@ const extraFields = reactive(
             stripeWebhookSecret: props.initialValue?.stripeWebhookSecret ?? "",
             stripeCurrency: props.initialValue?.stripeCurrency ?? "cny",
           }
-        : { pid: props.initialValue?.pid ?? "", key: props.initialValue?.key ?? "" },
+        : {
+            pid: props.initialValue?.pid ?? "",
+            key: props.initialValue?.key ?? "",
+            epayApiVersion: props.initialValue?.epayApiVersion ?? "v1",
+            epayV2Method: props.initialValue?.epayV2Method ?? "jump",
+            epayV2Device: props.initialValue?.epayV2Device ?? "pc",
+            merchantPrivateKey: props.initialValue?.merchantPrivateKey ?? "",
+            platformPublicKey: props.initialValue?.platformPublicKey ?? "",
+          },
 );
 
 const saving = ref(false);
@@ -137,6 +145,11 @@ async function handleSave() {
     } else {
       (extraFields as any).pid = result.pid ?? "";
       (extraFields as any).key = result.key ?? "";
+      (extraFields as any).epayApiVersion = result.epayApiVersion ?? "v1";
+      (extraFields as any).epayV2Method = result.epayV2Method ?? "jump";
+      (extraFields as any).epayV2Device = result.epayV2Device ?? "pc";
+      (extraFields as any).merchantPrivateKey = result.merchantPrivateKey ?? "";
+      (extraFields as any).platformPublicKey = result.platformPublicKey ?? "";
     }
     saved.value = true;
     emit("saved", { provider: props.provider, ...form, ...extraFields });
