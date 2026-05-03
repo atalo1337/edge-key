@@ -32,13 +32,13 @@ function getAuthSecret() {
 }
 
 function getLoginRateLimitConfig() {
-  // 登录尝试次数限制配置,默认 10 次/10 分钟
-  const maxAttempts = Number(process.env.ADMIN_LOGIN_MAX_ATTEMPTS || 10);
-  const windowMs = Number(process.env.ADMIN_LOGIN_WINDOW_MS || 10 * 60 * 1000);
+  // 登录尝试次数限制配置,默认 60 次/1 分钟。Cloudflare 远程调试时同一出口 IP 容易集中命中。
+  const maxAttempts = Number(process.env.ADMIN_LOGIN_MAX_ATTEMPTS || 60);
+  const windowMs = Number(process.env.ADMIN_LOGIN_WINDOW_MS || 60 * 1000);
 
   return {
-    maxAttempts: Number.isFinite(maxAttempts) ? maxAttempts : 10,
-    windowMs: Number.isFinite(windowMs) ? windowMs : 10 * 60 * 1000,
+    maxAttempts: Number.isFinite(maxAttempts) ? maxAttempts : 60,
+    windowMs: Number.isFinite(windowMs) ? windowMs : 60 * 1000,
   };
 }
 
@@ -273,8 +273,11 @@ export const authjsHandler = enhance(
   async (request, context) => {
     if (isCredentialsCallbackRequest(request) && isRateLimited(request)) {
       const error = rateLimitError("Too Many Requests", "AUTH_RATE_LIMITED");
-      return new Response(error.message, {
+      return new Response("登录尝试过于频繁，请等待约 1 分钟后再试。", {
         status: error.statusCode,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+        },
       });
     }
 
