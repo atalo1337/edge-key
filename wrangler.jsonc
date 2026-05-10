@@ -8,6 +8,17 @@
 		"enabled": true,
 		"head_sampling_rate": 0.1
 	},
+	"routes": [
+		{
+			"pattern": "labia.mom/*",
+			"zone_name": "labia.mom"
+		},
+		{
+			"pattern": "shop.labia.mom",
+			"zone_name": "labia.mom",
+			"custom_domain": true
+		}
+	],
 	"d1_databases": [
 		{
 			"binding": "DB",
